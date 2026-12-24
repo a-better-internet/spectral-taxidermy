@@ -35,9 +35,9 @@ header .sep{width:1px;height:22px;background:var(--line);margin:0 4px}
 header .grow{flex:1}
 
 #tools{grid-row:2;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;gap:4px;padding:6px 5px;overflow-y:auto}
-#tools button{display:flex;flex-direction:column;align-items:center;gap:1px;padding:6px 2px;font-size:11px;width:100%}
+#tools button{display:flex;flex-direction:column;align-items:center;gap:1px;padding:6px 2px;font-size:12px;width:100%}
 #tools button .g{font-size:17px;line-height:18px}
-#tools button .k{font-family:var(--mono);font-size:10px;color:var(--muted)}
+#tools button .k{font-family:var(--mono);font-size:11px;color:var(--muted)}
 #tools button.on .k{color:var(--text)}
 #tools hr{border:0;border-top:1px solid var(--line);width:100%;margin:4px 0}
 
@@ -145,7 +145,7 @@ footer #roPos{flex:none}
   border-radius:4px;padding:3px 9px;box-shadow:inset 0 1px 6px rgba(0,0,0,.6);min-width:12ch;text-align:center;text-shadow:0 0 6px rgba(58,168,146,.45)}
 #meter{width:150px;height:22px;border-radius:3px;background:#0b100f;border:1px solid var(--line);cursor:pointer}
 footer .sl input[type=range]{width:80px;vertical-align:middle}
-.badge{font-family:var(--mono);font-size:10.5px;border:1px solid var(--accent);color:var(--accent);border-radius:3px;padding:0 4px;letter-spacing:.05em}
+.badge{font-family:var(--mono);font-size:11.5px;border:1px solid var(--accent);color:var(--accent);border-radius:3px;padding:0 4px;letter-spacing:.05em}
 .badge.warnb{border-color:var(--warn);color:var(--warn)}
 #abBadge{position:absolute;right:14px;top:22px;z-index:4;font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:.08em;color:#121a18;background:var(--warn);border-radius:3px;padding:2px 7px;pointer-events:none}
 /* layer cards */
@@ -156,12 +156,12 @@ footer .sl input[type=range]{width:80px;vertical-align:middle}
 .layer::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;border-radius:4px 0 0 4px;background:#5d6d68}
 .layer[data-kind=specimen]::before{background:#c76b3a}.layer[data-kind=donor]::before{background:#8f6bd1}.layer[data-kind=paint]::before{background:var(--accent)}
 .layer.active{box-shadow:inset 0 0 0 1px var(--accent)}
-.layer .kind{font-family:var(--mono);font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.layer .kind{font-family:var(--mono);font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
 .layer .sub{grid-template-columns:58px 1fr 5ch auto!important}
 .layer .lop{text-align:right}
 .layer .mv button{display:inline-flex;align-items:center;padding:1px 3px}
 .layer .mv button svg{width:12px;height:12px}
-select.bb{font-family:var(--mono);font-size:10.5px;font-weight:600;letter-spacing:.06em;color:var(--accent);border-color:var(--accent);background:transparent;text-transform:uppercase;padding:0 2px}
+select.bb{font-family:var(--mono);font-size:12px;font-weight:600;letter-spacing:.06em;color:var(--accent);border-color:var(--accent);background:transparent;text-transform:uppercase;padding:0 2px}
 #busy{cursor:progress}
 #stage.dragover,#stage.dragover *{cursor:copy!important}
 #stage.busy,#stage.busy *{cursor:progress!important}
@@ -252,10 +252,10 @@ kbd{font-family:var(--mono);font-size:10.5px;border:1px solid var(--line);border
   </section>
   <section>
     <h3>View</h3>
-    <div class="row"><label title="Display floor relative to the specimen peak">Floor</label><input type="range" id="rngFloor" min="-120" max="-40" step="1" value="-90" title="Display floor (dB below peak)"><span class="val mono" id="valFloor">-90 dB</span></div>
+    <div class="row"><label title="Display floor relative to the specimen peak">Floor</label><input type="range" id="rngFloor" min="-120" max="-40" step="1" value="-90" title="Display floor (dB below peak)"><span class="val vf" id="valFloor" title="Display floor — drag to adjust, double-click to type">-90 dB</span></div>
     <div class="row wide"><label>Show</label><label title="Show the active layer instead of the composite (V). Gain layers appear in grey, 0 dB = mid grey."><input type="checkbox" id="chkViewLayer"> active layer only <kbd>V</kbd></label></div>
     <div class="btns"><button id="btnFit" title="Fit the whole specimen (0)">Fit <kbd>0</kbd></button></div>
-    <div class="hint">Wheel: zoom time · Shift+wheel: zoom frequency · Middle-drag or Space+drag: pan</div>
+    <div class="hint">Wheel: zoom time · Shift+wheel: zoom frequency · Middle-drag or Space+drag: pan · <kbd>K</kbd> grid · <kbd>I</kbd> cursor readout · <kbd>A</kbd> A/B</div>
   </section>
   <section>
     <h3>Analysis (STFT)</h3>
@@ -362,6 +362,11 @@ function wrap(p){ return p - 2 * Math.PI * Math.round(p / (2 * Math.PI)); }
 
 // Phase for one output frame. src: 0 = specimen phase, 1 = donor phase, 2 = synthesised (phase vocoder,
 // identity phase locking, zero-phase convention so locked bins share the peak's phase).
+function hannLobe(d){
+  d = Math.abs(d); if (d >= 2) return 0; if (d < 1e-6) return 1;
+  if (Math.abs(d - 1) < 1e-6) return 0.5;
+  return Math.abs(Math.sin(Math.PI * d) / (Math.PI * d) / (1 - d * d));
+}
 const peaks = new Int32Array(8192), peakPh = new Float64Array(8192), peakW = new Float64Array(8192);
 // Region frequency of the previous synthesised row, for the trapezoidal phase advance (glides).
 let lastW = null, lastRow = -2;
@@ -371,11 +376,14 @@ function noisePhase(t, k){
   h ^= h >>> 15; h = Math.imul(h, 0x2C1B3C6D); h ^= h >>> 12;
   return ((h >>> 0) / 4294967296) * 2 * Math.PI - Math.PI;
 }
-function pvRow(t){
+// freqOnly: rebuild only lastW (the row's region frequencies) without writing any phase. ensurePV uses it
+// after a patch so the first recomputed row gets the same trapezoidal advance as in a full render.
+function pvRow(t, freqOnly){
   const o = t * K, p = (t - 1) * K;
   let any = false;
   for (let k = 0; k < K; k++){
     const s = src[o + k];
+    if (freqOnly){ if (s === 2) any = true; continue; }
     if (s === 0) outPhase[o + k] = specPhase[o + k];
     else if (s === 1) outPhase[o + k] = donor ? donor.phaseC[o + k] : specPhase[o + k];
     else if (s === 3) outPhase[o + k] = noisePhase(t, k);
@@ -394,7 +402,7 @@ function pvRow(t){
   }
   if (np === 0){
     for (let k = 0; k < K; k++){
-      if (src[o + k] === 2) outPhase[o + k] = wrap((t > 0 ? outPhase[p + k] : 0) + 2 * Math.PI * k * H / N);
+      if (src[o + k] === 2 && !freqOnly) outPhase[o + k] = wrap((t > 0 ? outPhase[p + k] : 0) + 2 * Math.PI * k * H / N);
       lastW[k] = 2 * Math.PI * k / N;
     }
     lastRow = t;
@@ -410,9 +418,26 @@ function pvRow(t){
       while (hi < Math.min(K - 2, k + 3) && comp[o + hi + 1] < comp[o + hi]) hi++;
       let sw = 0, sk = 0;
       for (let j = lo; j <= hi; j++){ const q = comp[o + j] * comp[o + j]; sw += q; sk += q * j; }
-      const w = 2 * Math.PI * (sw > 0 ? sk / sw : k) / N;
+      let kf = sw > 0 ? sk / sw : k;
+      // Exact two-point estimate for a Hann lobe: delta = (2a - 1) / (a + 1), a = larger neighbour / peak.
+      // It reads only the peak and its nearer neighbour, so it stays exact when the next harmonic's lobe
+      // overlaps the far side (harmonics 3-4 bins apart). Used only when the other neighbour confirms the
+      // Hann shape; stretched lobes (pitch-shifted clones) keep the centroid, which suits them (AC18).
+      const m0 = comp[o + k], mL = comp[o + k - 1], mR = comp[o + k + 1];
+      if (m0 > 0){
+        const right = mR >= mL, a = (right ? mR : mL) / m0;
+        if (a >= 0 && a <= 1){
+          const dl = (2 * a - 1) / (a + 1);
+          if (dl >= -1e-9 && dl <= 0.5 + 1e-9){
+            const other = (right ? mL : mR) / m0, pred = hannLobe(1 + dl) / hannLobe(dl);
+            if (Math.abs(other - pred) <= 0.03 + 0.12 * pred) kf = k + (right ? dl : -dl);
+          }
+        }
+      }
+      const w = 2 * Math.PI * kf / N;
       peakW[i] = w;
-      if (src[o + k] === 2){
+      if (freqOnly){ peakPh[i] = 0; }
+      else if (src[o + k] === 2){
         // Trapezoidal advance: mean of this and the previous frame's frequency, so glides stay on pitch.
         const wPrev = havePrev ? lastW[k] : w;
         peakPh[i] = wrap((t > 0 ? outPhase[p + k] : 0) + 0.5 * (w + wPrev) * H);
@@ -431,14 +456,14 @@ function pvRow(t){
   bound = nextBound(0);
   for (let k = 0; k < K; k++){
     while (k > bound && pi < np - 1){ pi++; bound = nextBound(pi); }
-    if (src[o + k] === 2) outPhase[o + k] = peakPh[pi];
+    if (src[o + k] === 2 && !freqOnly) outPhase[o + k] = peakPh[pi];
     lastW[k] = peakW[pi];
   }
   lastRow = t;
 }
 
 function ensurePV(fb){
-  if (pvValid !== lastRow + 1) lastRow = -2;
+  if (pvValid !== lastRow + 1){ lastRow = -2; if (pvValid > 0) pvRow(pvValid - 1, true); }
   for (let t = pvValid; t <= fb; t++) pvRow(t);
   if (fb + 1 > pvValid) pvValid = fb + 1;
 }
@@ -722,7 +747,8 @@ function banner(msg, kind = 'info'){
   el.firstChild.textContent = msg;
   el.lastChild.onclick = () => el.remove();
   box.appendChild(el);
-  while (box.children.length > 3) box.firstChild.remove();
+  // At most 3: evict the oldest info toast first; warnings and errors go only when nothing else can.
+  while (box.children.length > 3){ const info = [...box.children].find(c => !c.classList.contains('warn') && !c.classList.contains('err') && c !== el); (info || box.firstChild).remove(); }
   if (kind === 'info'){
     let left = 5000, t0 = performance.now(), timer = setTimeout(() => el.remove(), left);
     el.addEventListener('pointerenter', () => { clearTimeout(timer); left -= performance.now() - t0; });
@@ -1268,11 +1294,11 @@ const Overlay = {
     // clone source
     if (Tools.cloneSrc && S.tool === 'clone'){
       const x = fToX(Tools.cloneSrc.f), y = lfToY(Tools.cloneSrc.lf);
-      ctx.strokeStyle = COL.warn; ctx.lineWidth = 1.5;
+      ctx.strokeStyle = COL.boost; ctx.lineWidth = 1.5; // amber is reserved for warnings
       ctx.beginPath(); ctx.moveTo(x - 7, y); ctx.lineTo(x + 7, y); ctx.moveTo(x, y - 7); ctx.lineTo(x, y + 7); ctx.stroke();
       if (Tools.cloneLive){ const cx = fToX(Tools.cloneLive.f), cy = lfToY(Tools.cloneLive.lf); ctx.beginPath(); ctx.arc(cx, cy, 4, 0, 7); ctx.stroke(); }
     }
-    if (Tools.freezeT0 != null){ const x = fToX(Tools.freezeT0); ctx.strokeStyle = COL.warn; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(x, RULER_H); ctx.lineTo(x, V.Hh); ctx.stroke(); ctx.setLineDash([]); }
+    if (Tools.freezeT0 != null){ const x = fToX(Tools.freezeT0); ctx.strokeStyle = COL.boost; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(x, RULER_H); ctx.lineTo(x, V.Hh); ctx.stroke(); ctx.setLineDash([]); }
     this.rulers(ctx);
     if (pl){
       const x = Math.round(fToX(pl.pos / S.H)) + 0.5;
@@ -1298,8 +1324,8 @@ const Overlay = {
   intentColour(P){
     const t = S.tool;
     if (t === 'eraser') return COL.muted;
-    if (t === 'gain' && P.gmode === 'gain'){ const g = Tools.altHeld ? -P.gain : P.gain; return g > 0 ? COL.boost : COL.accent; }
-    if ((t === 'harm' || t === 'pen') && P.tmode === 'gain'){ const g = Tools.altHeld ? -P.tgain : P.tgain; return g > 0 ? COL.boost : COL.accent; }
+    if (t === 'gain' && P.gmode === 'gain'){ const g = (Tools.stroke ? Tools.alt : Tools.altHeld) ? -P.gain : P.gain; return g > 0 ? COL.boost : COL.accent; }
+    if ((t === 'harm' || t === 'pen') && P.tmode === 'gain'){ const g = (Tools.stroke ? Tools.alt : Tools.altHeld) ? -P.tgain : P.tgain; return g > 0 ? COL.boost : COL.accent; }
     return COL.text;
   },
   drawCursor(ctx, m){
@@ -1517,14 +1543,18 @@ function hannLobe(d){
 }
 const snapHz = (hz) => 440 * Math.pow(2, Math.round(12 * Math.log2(hz / 440)) / 12);
 // Writes one frame of a harmonic stack into a stroke. fr = { f, lf, w } (frame, log2 f0, weight 0..1).
+// The column is built first (max over harmonics per bin), then each bin is written once: overlapping
+// lobes of neighbouring harmonics would otherwise lose to Stroke.write's per-cell max-weight rule.
+const TONE = { tgt: new Float64Array(0), sh: new Float64Array(0), list: new Int32Array(0) };
 function toneFrame(st, fr, P, alt){
   const K = S.K, D = delta(), f0 = Math.pow(2, fr.lf), l = st.layer, o = P.opacity;
-  if (!(f0 >= 2 * D)) return;
+  if (!(f0 >= 2 * D)){ noticeOnce('lowpitch', `Below ${(2 * D).toFixed(0)} Hz the analysis cannot hold a pitch; choose Tonal for lower notes.`, 'warn'); return; }
+  if (TONE.tgt.length < K){ TONE.tgt = new Float64Array(K); TONE.sh = new Float64Array(K); TONE.list = new Int32Array(K); }
+  const tgtA = TONE.tgt, shA = TONE.sh, list = TONE.list; let nl = 0;
   const gainLayer = l.blend === 'multiply' || l.blend === 'mask';
   const draw = P.tmode === 'draw';
   const widthBins = (h) => P.width > 0 ? h * f0 * (Math.pow(2, P.width / 1200) - 1) / D : 0;
   const A0 = gainLayer ? dbToLin(P.tlevel + 30) : dbToLin(P.tlevel) * S.N / 4;
-  const g = (alt ? -P.tgain : P.tgain) * o * fr.w;
   const tag = gainLayer ? undefined : (P.width > 0 ? 3 : 2);
   for (let h = 1; h <= P.harmonics; h++){
     if (P.odd && h % 2 === 0) continue;
@@ -1534,23 +1564,38 @@ function toneFrame(st, fr, P, alt){
     const Ah = A0 * Math.pow(10, -P.rolloff * Math.log2(h) / 20);
     for (let k = ka; k <= kb; k++){
       const d = k - c;
+      let sh, tv;
       if (draw){
-        let sh = hannLobe(d);
+        sh = hannLobe(d);
         if (wb > 0) sh = Math.max(sh, Math.exp(-0.5 * (d / wb) * (d / wb)));
         if (sh <= 1e-4) continue;
-        const tgt = (gainLayer ? Ah : Ah * sh);
-        const ww = gainLayer ? fr.w * sh : fr.w;
-        // Sound layers: never darken what is there. Gain layers (Multiply/Mask): lerp to the target gain.
-        st.write(fr.f, k, ww, gainLayer ? (b, w) => b + (tgt - b) * o * w : (b, w) => b + (Math.max(b, tgt) - b) * o * w, tag);
+        tv = gainLayer ? Ah : Ah * sh;
       } else {
         // Flat notch/boost over the main lobe (+ width), cosine edge over one more bin.
         const ad = Math.abs(d), flat = 2 + wb;
-        const sh = ad <= flat ? 1 : 0.5 + 0.5 * Math.cos(Math.PI * Math.min(1, ad - flat));
+        sh = ad <= flat ? 1 : 0.5 + 0.5 * Math.cos(Math.PI * Math.min(1, ad - flat));
         if (sh <= 1e-4) continue;
-        st.write(fr.f, k, sh * Math.max(fr.w, 1e-6), (b) => b * Math.pow(10, g * sh / 20));
+        tv = 0;
       }
+      if (shA[k] === 0){ list[nl++] = k; shA[k] = sh; tgtA[k] = tv; }
+      else { if (sh > shA[k]) shA[k] = sh; if (tv > tgtA[k]) tgtA[k] = tv; }
     }
   }
+  const g = (alt ? -P.tgain : P.tgain) * o * fr.w;
+  for (let i = 0; i < nl; i++){
+    const k = list[i], sh = shA[k], tv = tgtA[k];
+    shA[k] = 0; tgtA[k] = 0;
+    if (draw){
+      // Sound layers: never darken what is there. Gain layers (Multiply/Mask): lerp to the target gain.
+      if (gainLayer) st.write(fr.f, k, fr.w * sh, (b, w) => b + (tv - b) * o * w, tag);
+      else st.write(fr.f, k, fr.w, (b, w) => b + (Math.max(b, tv) - b) * o * w, tag);
+    } else st.write(fr.f, k, sh * Math.max(fr.w, 1e-6), (b) => b * Math.pow(10, g * sh / 20));
+  }
+}
+// Harmonics closer than ~3 bins overlap so much that the analysis cannot keep them apart (AC57).
+function toneSpacingHint(P, lf){
+  if (P.tmode === 'draw' && P.harmonics > 1 && Math.pow(2, lf) / delta() < 3)
+    noticeOnce('spacing' + S.preset, 'These harmonics are less than 3 analysis bins apart and will blur together. Switch STFT to Tonal (4096) for low notes.', 'warn');
 }
 const ToneTools = {
   // Partial pen: straight line in (time, log f) from a to b, single-valued in time. Shift = constant pitch.
@@ -1573,6 +1618,8 @@ const ToneTools = {
       if (rel > 0 && b.f - f < rel) w = Math.min(w, 0.5 - 0.5 * Math.cos(Math.PI * (b.f - f) / rel));
       out.push({ f, lf: a.lf + (b.lf - a.lf) * u, w: Math.max(w, 1e-4) });
     }
+    // A click or purely vertical drag spans no frame centre: draw a one-frame tick at the current pitch.
+    if (!out.length){ const f = clamp(Math.round(pen.a.f), 0, S.F - 1); out.push({ f, lf: pen.b.lf, w: 1 }); return { frames: out, fa: f, fb: f }; }
     return { frames: out, fa, fb };
   },
   penRender(){
@@ -1582,24 +1629,30 @@ const ToneTools = {
     if (hi >= lo) st.resetFrames(lo, hi);
     for (const fr of r.frames) toneFrame(st, fr, P, Tools.alt);
     pen.lo = r.fa; pen.hi = r.fb;
+    if (r.frames.length) toneSpacingHint(P, r.frames[0].lf);
+    if (P.tmode === 'gain' && P.harmonics > 1 && r.frames.length && Math.pow(2, r.frames[0].lf) / delta() < 4)
+      noticeOnce('dehum', 'The harmonics here are less than 4 bins apart, so cuts also hit the gaps. Switch STFT to Tonal (4096) for finer de-hum.', 'warn');
     st.flush();
   },
-  // Harmonic brush: per frame, f0 = weighted mean of the dab pitches within the brush, weight = max falloff.
+  // Harmonic brush: one f0 per frame, owned by the dab nearest that frame (highest falloff; ties go to the
+  // later dab, so painting back over a passage retunes it); weight = that max falloff.
   harmDab(x, y){
     const P = toolParams.harm, hb = Tools.harm;
     let lf = hb.lock != null ? hb.lock : yToLf(y);
     if (P.snap) lf = Math.log2(snapHz(Math.pow(2, lf)));
     if (hb.lock == null && hb.shift) hb.lock = lf;
     const r = Math.max(1, P.size / 2), hard = P.tip === 'hard' ? 1 : P.hardness;
-    const fa = Math.max(0, Math.ceil(xToF(x - r))), fb = Math.min(S.F - 1, Math.floor(xToF(x + r)));
+    let fa = Math.max(0, Math.ceil(xToF(x - r))), fb = Math.min(S.F - 1, Math.floor(xToF(x + r)));
+    const narrow = fb < fa; // zoomed in so far that the brush lies between frame centres: use the nearest frame
+    if (narrow){ fa = fb = clamp(Math.round(xToF(x)), 0, S.F - 1); }
     for (let f = fa; f <= fb; f++){
-      const w = falloff(Math.abs(fToX(f) - x) / r, hard); if (w <= 0) continue;
-      let a = hb.acc.get(f); if (!a){ a = { sw: 0, sl: 0, w: 0 }; hb.acc.set(f, a); }
-      a.sw += w; a.sl += w * lf; if (w > a.w) a.w = w;
+      const w = narrow ? 1 : falloff(Math.abs(fToX(f) - x) / r, hard); if (w <= 0) continue;
+      let a = hb.acc.get(f); if (!a){ a = { lf, w: 0 }; hb.acc.set(f, a); }
+      if (w >= a.w){ a.lf = lf; a.w = w; }
     }
-    if (fb < fa) return;
     Tools.stroke.resetFrames(fa, fb);
-    for (let f = fa; f <= fb; f++){ const a = hb.acc.get(f); if (a) toneFrame(Tools.stroke, { f, lf: a.sl / a.sw, w: a.w }, P, Tools.alt); }
+    for (let f = fa; f <= fb; f++){ const a = hb.acc.get(f); if (a) toneFrame(Tools.stroke, { f, lf: a.lf, w: a.w }, P, Tools.alt); }
+    toneSpacingHint(P, lf);
     if (P.tmode === 'gain' && Math.pow(2, lf) / delta() < 4 && P.harmonics > 1)
       noticeOnce('dehum', 'The harmonics here are less than 4 bins apart, so cuts also hit the gaps. Switch STFT to Tonal (4096) for finer de-hum.', 'warn');
   },
@@ -1879,13 +1932,16 @@ function setSelection(poly, op = 'replace'){
     else for (let i = 0; i < a.length; i++) if (b[i]) a[i] = 0;
     S.selPolys.push({ poly, op });
   }
-  // Recompute the frame span from the cells.
+  if (!selSpanFromCells()){ clearSelection(); return; }
+  UI.selection(); Overlay.dirty = true; Player.reloop();
+}
+// The selection's frame span, always from the cells (so it stays right after invert / add / subtract).
+function selSpanFromCells(){
   const K = S.K, F = S.F; let fa = -1, fb = -1;
   for (let f = 0; f < F && fa < 0; f++){ const o = f * K; for (let k = 0; k < K; k++) if (S.sel[o + k]){ fa = f; break; } }
   for (let f = F - 1; f >= 0 && fb < 0; f--){ const o = f * K; for (let k = 0; k < K; k++) if (S.sel[o + k]){ fb = f; break; } }
-  if (fa < 0){ clearSelection(); return; }
-  S.selBox = [fa, fb];
-  UI.selection(); Overlay.dirty = true;
+  if (fa < 0) return false;
+  S.selBox = [fa, fb]; return true;
 }
 function modOp(e){ return e.shiftKey ? 'add' : (e.ctrlKey || e.metaKey || e.altKey) ? 'sub' : 'replace'; }
 // Box from two (frame, log2 Hz) corners.
@@ -1895,12 +1951,13 @@ function boxPoly(a, b){
 }
 // Full-height time range between two frame positions.
 function rangePoly(fa, fb){ return boxPoly([fa, V.LFMIN - 1], [fb, Math.log2(SR / 2) + 0.01]); }
-function clearSelection(){ S.sel = null; S.selPolys = null; S.selInverted = false; S.selBox = null; UI.selection(); Overlay.dirty = true; }
+function clearSelection(){ const had = !!S.sel; S.sel = null; S.selPolys = null; S.selInverted = false; S.selBox = null; UI.selection(); Overlay.dirty = true; if (had) Player.reloop(); }
 function invertSelection(){
   if (!S.sel || !canEdit()) return;
   for (let i = 0; i < S.sel.length; i++) S.sel[i] ^= 1;
   S.selInverted = !S.selInverted;
-  if (S.selInverted){ S.selBoxIn = S.selBox; S.selBox = [0, S.F - 1]; } else S.selBox = S.selBoxIn; UI.selection(); Overlay.dirty = true;
+  if (!selSpanFromCells()){ clearSelection(); return; }
+  UI.selection(); Overlay.dirty = true; Player.reloop();
 }
 // Erase inside (keep=false) or outside (keep=true) the selection on the active layer, as one undo step.
 function selectionErase(keep){
@@ -1962,10 +2019,19 @@ const Player = {
     // Start after any crossfade still running, so at most two sources overlap (their gains sum to 1).
     // Nothing slow may run between computing `now` and the last schedule call: the old fade-out is
     // scheduled first, then the new fade-in, so a main-thread stall cannot leave both at full gain.
-    const FADE = 0.02, old = this.cur;
-    let offS0 = offSamples;
-    const lead = Math.max(0.005, (this.fadeEnd || 0) - ctx.currentTime), now = ctx.currentTime + lead;
-    if (old){ this.fadeOut(old, now, FADE); this.fadeEnd = now + FADE; }
+    const FADE = 0.02;
+    let old = this.cur, offS0 = offSamples, lead, now;
+    if (old && old.t0 > ctx.currentTime + 0.003){
+      // The current source has not started yet (it waits for a crossfade): replace it at the same start
+      // time instead of queueing behind it, so swaps can never build a backlog while painting. Its
+      // predecessor's fade-out is already scheduled for that time.
+      now = old.t0; lead = now - ctx.currentTime; fade = old.fade;
+      try { old.node.stop(); old.gOut.disconnect(); } catch {}
+      old.dead = true; this.live.delete(old); old = null;
+    } else {
+      lead = Math.max(0.005, (this.fadeEnd || 0) - ctx.currentTime); now = ctx.currentTime + lead;
+      if (old){ this.fadeOut(old, now, FADE); this.fadeEnd = now + FADE; }
+    }
     // Linear fades: every swap here is between near-identical (correlated) buffers (re-render after an
     // edit, A/B), and linear in + linear out sums to exactly 1. Equal-power would bump them by up to +3 dB.
     // Intrinsic value 0 first: if the audio thread runs ahead of the scheduled events (cold or busy
@@ -1976,9 +2042,9 @@ const Player = {
     if (loop) offS = ((offS % samples.length) + samples.length) % samples.length;
     const off = clamp(offS / SR, 0, Math.max(0, buf.duration - 1e-4));
     node.start(now, off);
-    const cur = { node, g, gOut, s0, s1: s0 + samples.length, loop, t0: now, off: off * SR };
+    const cur = { node, g, gOut, s0, s1: s0 + samples.length, loop, t0: now, off: off * SR, fade };
     this.live.add(cur); node.addEventListener('ended', () => this.live.delete(cur));
-    node.onended = () => { if (this.cur === cur){ this.cur = null; if (this.mode === 'all') this.startPos = 0; this.mode = null; UI.transport(); } };
+    node.onended = () => { Overlay.dirty = true; if (this.cur === cur){ this.cur = null; if (this.mode === 'all') this.startPos = 0; this.mode = null; UI.transport(); } };
     this.cur = cur;
   },
   // Fade a source out (once). The ramp starts no earlier than its fade-in ends (start() waits for
@@ -1989,9 +2055,17 @@ const Player = {
     try { c.node.stop(now + dur + 0.01); } catch {}
   },
   stop(){
-    const c = this.cur; this.cur = null; this.mode = null;
+    this.cur = null; this.mode = null;
     this.gen++; this.req.pending = null; this.req.pendingAll = null; clearTimeout(this.editTimer);
-    if (c && this.ctx) this.fadeOut(c, this.ctx.currentTime + 0.002, 0.03);
+    // Silence every live source, including one still fading out or scheduled but not yet started.
+    if (this.ctx){
+      const t = this.ctx.currentTime;
+      for (const c of [...this.live]){
+        if (c.t0 > t + 0.003){ try { c.node.stop(); c.gOut.disconnect(); } catch {} this.live.delete(c); }
+        else if (!c.out) this.fadeOut(c, t + 0.002, 0.03);
+      }
+      this.fadeEnd = 0;
+    }
     UI.transport(); Overlay.dirty = true;
   },
   // A: the untouched decoded original, sample-exact (zero-padded past the end).
@@ -2019,7 +2093,11 @@ const Player = {
       pushStat(stats.renderMs, performance.now() - t0);
       if (job.gen !== this.gen) return; // stopped, reloaded or switched A/B while this ran: drop it
       job.done(d.data);
-    }).catch((e) => banner('Render failed: ' + e.message, 'err')).finally(() => {
+    }).catch((e) => {
+      banner('Render failed: ' + e.message, 'err');
+      // never leave a "playing" transport with nothing scheduled
+      if (job.kind === 'all' && job.gen === this.gen && !this.cur){ this.mode = null; UI.transport(); }
+    }).finally(() => {
       this.req.inflight = false;
       let p = this.req.pendingAll;
       if (p) this.req.pendingAll = null; else { p = this.req.pending; this.req.pending = null; }
@@ -2030,7 +2108,15 @@ const Player = {
   setAB(v){
     if (v === this.ab) return;
     this.ab = v; this.gen++; this.req.pending = null; this.req.pendingAll = null; UI.transport();
-    const c = this.cur; if (!c) return;
+    const c = this.cur;
+    if (!c){
+      // Pressed before the first buffer arrived: the pending play/loop job was dropped, so issue it again.
+      if (this.mode === 'all'){ const from = this.startPos >= S.len - SR * 0.05 ? 0 : this.startPos;
+        this.request({ kind: 'all', s0: 0, s1: S.len, done: (d) => { if (this.mode === 'all') this.start(d, 0, false, from, !!this.cur); } }); }
+      else if (this.mode === 'sel'){ const [a, b] = this.selSpan();
+        this.request({ kind: 'all', s0: a, s1: b, done: (d) => { if (this.mode === 'sel') this.start(d, a, true, 0, !!this.cur); } }); }
+      return;
+    }
     if (this.mode === 'all'){ const pos = this.view() ? this.view().pos : 0;
       this.request({ kind: 'all', s0: 0, s1: S.len, done: (d) => { if (this.mode === 'all' && this.cur) this.start(d, 0, false, this.view() ? this.view().pos : pos, true); } }); }
     else if (this.mode === 'sel'){ const a = c.s0, b = c.s1;
@@ -2063,7 +2149,11 @@ const Player = {
   playAll(){
     if (!S.loaded || !this.ensure()) return;
     this.resume();
-    if (this.mode === 'all'){ this.startPos = this.view() ? this.view().pos : 0; this.stop(); return; }
+    if (this.mode === 'all'){
+      // Resume point: the play-all position if it is actually playing; otherwise keep the old one
+      // (stopping before the render arrived, or while a scrub loop is still the current source).
+      const v = this.view(); if (v && this.cur && !this.cur.loop) this.startPos = v.pos;
+      this.stop(); return; }
     const from = this.startPos >= S.len - SR * 0.05 ? 0 : this.startPos;
     this.mode = 'all'; UI.transport();
     this.request({ kind: 'all', s0: 0, s1: S.len, done: (d) => { if (this.mode === 'all') this.start(d, 0, false, from, !!this.cur); } });
@@ -2075,6 +2165,12 @@ const Player = {
     a = clamp(Math.round(a), 0, S.len); b = clamp(Math.round(b), 0, S.len);
     if (b - a < 2400) b = Math.min(S.len, a + 2400);
     return [a, b];
+  },
+  // The selection changed while looping it: loop the new span (crossfaded, from its start).
+  reloop(){
+    if (this.mode !== 'sel') return;
+    const [a, b] = this.selSpan(); if (this.cur && this.cur.s0 === a && this.cur.s1 === b) return;
+    this.request({ kind: 'all', s0: a, s1: b, done: (d) => { if (this.mode === 'sel') this.start(d, a, true, 0, !!this.cur); } });
   },
   loopSel(){
     if (!S.loaded || !this.ensure()) return;
@@ -2105,7 +2201,8 @@ const Player = {
       }
       const off = this.cur && this.cur.loop ? this.posInCur() % L : 0;
       this.start(out, s0, true, off, true);
-      if (job.dabTime) pushStat(stats.latency, performance.now() - job.dabTime);
+      // Latency is measured to the scheduled start of the new buffer, not to the start() call.
+      if (job.dabTime && this.cur) pushStat(stats.latency, performance.now() - job.dabTime + Math.max(0, (this.cur.t0 - this.ctx.currentTime) * 1000));
       UI.transport();
     };
     this.request(job);
@@ -2391,7 +2488,7 @@ function bindValueField(el, o){
   let drag = null;
   el.addEventListener('pointerdown', (e) => {
     if (el.querySelector('input')) return;
-    e.preventDefault(); el.setPointerCapture(e.pointerId);
+    e.preventDefault(); el.focus(); el.setPointerCapture(e.pointerId);
     drag = { x: e.clientX, v: o.get(), moved: false }; if (o.begin) o.begin();
   });
   el.addEventListener('pointermove', (e) => {
@@ -2471,7 +2568,10 @@ const UI = {
     hint.textContent = {
       gain: 'Hold Alt to invert the gain. On Multiply layers this paints an EQ curve over time. [ / ] change size.',
       eraser: 'Erases to silence, to 0 dB on Multiply layers, or closes the gate on Mask layers.',
-      lasso: 'Drag a freehand outline. Del deletes inside, Shift+Del keeps only the inside, Ctrl+I inverts, Esc deselects.',
+      lasso: 'Drag a freehand outline. Shift adds, Ctrl/Alt subtracts. Del deletes inside, Shift+Del keeps only the inside, Ctrl+I inverts, Esc deselects.',
+      box: 'Drag a rectangle. Shift adds, Ctrl/Alt subtracts; Esc during the drag cancels it. Drag on the time ruler (any tool) to select a whole time range.',
+      pen: 'Drag from start to end: a pure tone (or glide) per harmonic. Shift holds the pitch; Esc cancels. A pure sine over quiet ground; over existing sound it can beat with it.',
+      harm: 'Paints a fundamental and its harmonics; the pitch follows the cursor (Shift locks it). Cut/boost with Gain -60 removes hum: use Tonal when harmonics are under 4 bins apart.',
       smear: 'Sustain: drag forward in time from a hit to hold it as a drone. Frequency diffuses partials into a wash.',
       freeze: 'Press on the instant to hold, then drag left or right to extend it.',
       clone: 'Alt+click the source, then paint. With pitch shift on, painting an octave higher transposes by an octave.',
@@ -2691,6 +2791,11 @@ function initInput(){
   ov.addEventListener('pointercancel', up);
   ov.addEventListener('pointerleave', () => { if (Overlay.mouse) Overlay.mouse.inside = false; setZone('canvas'); Overlay.dirty = true; });
   ov.addEventListener('contextmenu', (e) => e.preventDefault());
+  // Last pointer position in the window: if the element under a still mouse goes away (demo card,
+  // closed toast, drop zone), syncPointer() puts the drawn cursor back without waiting for a move.
+  window.addEventListener('pointermove', (e) => { input.lastPt = { x: e.clientX, y: e.clientY }; }, { capture: true, passive: true });
+  document.documentElement.addEventListener('pointerleave', () => { input.lastPt = null; });
+  window.addEventListener('blur', () => { input.lastPt = null; });
   ov.addEventListener('wheel', (e) => {
     if (!S.loaded) return;
     e.preventDefault();
@@ -2708,11 +2813,16 @@ function initInput(){
     if (ctrl && (k === 'i' || k === 'I')){ e.preventDefault(); invertSelection(); return; }
     if (ctrl && (k === 'e' || k === 'E')){ e.preventDefault(); exportAudio(); return; }
     if (k === 'Alt'){ Tools.altHeld = true; Overlay.dirty = true; }
+    if (k === 'Escape' && (input.lasso || input.box || input.range)){
+      // cancel the selection drag in progress; the existing selection is kept
+      e.preventDefault(); input.lasso = input.box = input.range = null; Overlay.lasso = Overlay.boxDrag = Overlay.rangeDrag = null; Overlay.dirty = true; return; }
     if (k === 'Escape' && Tools.stroke){ e.preventDefault(); if (Tools.cancel()){ Player.painting = false; Player.endPaint(); } return; }
     if (ctrl || e.altKey) return;
     if (e.target.tagName === 'SELECT' || (e.target.tagName === 'INPUT' && e.target.type !== 'range' && e.target.type !== 'checkbox')) return;
     if (k === ' '){ e.preventDefault(); if (e.repeat) return;
-      if (e.shiftKey){ input.spaceDown = true; input.spaceUsed = true; Player.loopSel(); return; }
+      // Shift+Space only plays the loop: it must not set spaceDown, which hides the drawn cursor (pan mode).
+      input.spaceArmed = true;
+      if (e.shiftKey){ input.spaceUsed = true; Player.loopSel(); return; }
       input.spaceDown = true; input.spaceUsed = false; $('stage').classList.add('hand'); Overlay.dirty = true; return; }
     const def = TOOL_DEFS.find(t => t.key.toLowerCase() === k.toLowerCase());
     if (def){ setTool(def.id); return; }
@@ -2734,9 +2844,10 @@ function initInput(){
   });
   window.addEventListener('keyup', (e) => {
     if (e.key === 'Alt'){ Tools.altHeld = false; Overlay.dirty = true; }
-    if (e.key === ' '){ const used = input.spaceUsed; input.spaceDown = false; $('stage').classList.remove('hand'); Overlay.dirty = true; if (!used && !e.shiftKey && S.loaded) Player.playAll(); }
+    // Only a Space whose keydown we handled (not one typed into a dropdown or text field) acts on release.
+    if (e.key === ' ' && input.spaceArmed){ input.spaceArmed = false; const used = input.spaceUsed; input.spaceDown = false; $('stage').classList.remove('hand'); Overlay.dirty = true; if (!used && !e.shiftKey && S.loaded) Player.playAll(); }
   });
-  window.addEventListener('blur', () => { input.spaceDown = false; Tools.altHeld = false; $('stage').classList.remove('hand', 'panning'); });
+  window.addEventListener('blur', () => { input.spaceDown = false; input.spaceArmed = false; Tools.altHeld = false; $('stage').classList.remove('hand', 'panning'); });
 
   // drag and drop
   const st = $('stage');
@@ -2797,6 +2908,7 @@ function initControls(){
   $('rngLoopLen').oninput = (e) => { Player.loopMs = +e.target.value; $('valLoopLen').textContent = e.target.value + ' ms'; };
   $('rngVol').oninput = (e) => { const v = +e.target.value; Player.setVol(v); $('valVol').textContent = v <= -40 ? '-∞' : v + ' dB'; };
   $('rngFloor').oninput = (e) => { S.floorRel = +e.target.value; $('valFloor').textContent = e.target.value + ' dB'; Display.dirty = true; };
+  bindValueField($('valFloor'), { get: () => S.floorRel, set: (v) => { $('rngFloor').value = v; $('rngFloor').oninput({ target: $('rngFloor') }); paintRange($('rngFloor')); }, min: -120, max: -40, step: 1 });
   $('chkViewLayer').onchange = () => { S.viewLayer = $('chkViewLayer').checked; if (S.loaded) refreshDisplayOnly(); };
   $('btnFit').onclick = () => { if (S.loaded) fitView(); };
   $('selPreset').onchange = (e) => changePreset(e.target.value);
@@ -2809,8 +2921,17 @@ function initControls(){
 }
 
 // ==== MAIN LOOP ====
+function syncPointer(){
+  const lp = input.lastPt, m = Overlay.mouse;
+  if (!lp || !S.loaded || (m && m.inside) || input.pan) return;
+  if (document.elementFromPoint(lp.x, lp.y) !== $('overlay')) return;
+  const r = $('overlay').getBoundingClientRect();
+  Overlay.mouse = { x: lp.x - r.left, y: lp.y - r.top, inside: true };
+  setZone(Overlay.mouse.y < RULER_H ? 'ruler' : 'canvas'); Overlay.dirty = true;
+}
 let lcdLast = '';
 function frame(){
+  syncPointer();
   Display.draw();
   if (S.loaded){
     const v = Player.view(), t = v ? v.pos / SR : (Overlay.mouse && Overlay.mouse.inside ? Math.max(0, xToF(Overlay.mouse.x) * S.H / SR) : Player.startPos / SR);

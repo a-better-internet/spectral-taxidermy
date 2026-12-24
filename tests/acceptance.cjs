@@ -412,7 +412,7 @@ const tests = {
       await p2.mouse.move(x, y);
       empty.push(await p2.evaluate(([x, y]) => getComputedStyle(document.elementFromPoint(x, y)).cursor, [x, y]));
     }
-    await p2.evaluate(async () => { await __st.ready; await __st.generateTestSpecimen('sine'); });
+    await p2.evaluate(async () => { await __st.ready; await __st.generateTestSpecimen('sine'); __st.Overlay.grid = false; __st.Overlay.readout = false; document.querySelectorAll('.banner').forEach(b => b.remove()); });
     const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
     await p2.mouse.move(cx, cy); await p2.waitForTimeout(80);
     const loaded = await p2.evaluate(([x, y]) => getComputedStyle(document.elementFromPoint(x, y)).cursor, [cx, cy]);
@@ -518,7 +518,8 @@ const tests = {
       const p2 = await page.context().newPage(); await p2.setViewportSize({ width: w, height: h }); await p2.goto(FILE);
       const r = await p2.evaluate(async () => {
         await __st.ready; await __st.generateTestSpecimen('sine'); const bad = []; let fields = 0;
-        for (const t of ['gain', 'eraser', 'pen', 'harm', 'smear', 'freeze', 'clone', 'lasso', 'box']){
+        await __st.loadDonorFloat32(__st.generate('glide', 2));
+        for (const t of ['gain', 'eraser', 'pen', 'harm', 'smear', 'freeze', 'clone', 'graft', 'lasso', 'box']){
           __st.setTool(t);
           // drive every slider to both extremes (the widest text), checking the field each time
           for (const r of document.querySelectorAll('#panel input[type=range]')){
@@ -543,7 +544,9 @@ const tests = {
       await __st.generateTestSpecimen('sine'); __st.addLayer('add');
       const ctrls = [...document.querySelectorAll('#tools button, footer button, footer input, footer canvas, #layers button, #layers select, #layers input, #layers .vf, #panel button, #panel select, #panel input, header button, header select')];
       const missing = ctrls.filter(c => !(c.title || (c.closest('[title]') && c.closest('[title]') !== document.body))).map(c => c.id || c.className || c.tagName);
-      const keyOk = [...document.querySelectorAll('#tools button')].every(b => /\([A-Z]\)/.test(b.title));
+      const keyOk = [...document.querySelectorAll('#tools button')].every(b => /\([A-Z]\)/.test(b.title))
+        && [['btnPlay', /Space/], ['btnLoop', /Shift\+Space/], ['btnScrub', /\(Q\)/], ['btnAB', /\(A\)/], ['btnUndo', /Ctrl\+Z/], ['btnRedo', /Ctrl\+Shift\+Z/], ['btnExport', /Ctrl\+E/], ['btnOpen', /\(O\)/], ['btnDonor', /\(D\)/]]
+          .every(([id, re]) => re.test(document.getElementById(id).title));
       // every <use> must resolve to a sprite symbol and lay out at a real size (not just exist)
       const uses = [...document.querySelectorAll('use')];
       const broken = uses.filter(u => { const id = (u.getAttribute('href') || '').slice(1), sym = document.getElementById(id);
@@ -565,12 +568,20 @@ const tests = {
       const st = document.getElementById('stage').getBoundingClientRect(), cx = st.left + st.width / 2, cy = st.top + st.height / 2;
       const cover = [...document.querySelectorAll('.banner')].some(b => { const r = b.getBoundingClientRect(); return cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom; });
       await T.sleep(4500); const at45 = info.isConnected; await T.sleep(1000); const at55 = info.isConnected;
-      for (let i = 0; i < 5; i++) __st.toast('w' + i, 'warn');
-      const count = document.querySelectorAll('.banner').length;
-      document.querySelectorAll('.banner').forEach(b => b.remove());
-      return { at45, at55, warn: warn.isConnected === false ? 'evicted' : 'kept', cover, count };
+      const warnStays = warn.isConnected;
+      for (let i = 0; i < 5; i++) __st.toast('i' + i);             // info toasts evict each other, not the warning
+      const warnSurvives = warn.isConnected, count = document.querySelectorAll('.banner').length;
+      return { at45, at55, warnStays, warnSurvives, cover, count };
     });
-    return { pass: r.at45 && !r.at55 && !r.cover && r.count === 3, detail: JSON.stringify(r) };
+    // a stroke just left of a toast's box (inside the toast column) paints normally
+    await page.evaluate(async () => { await __st.generateTestSpecimen('pink'); document.querySelectorAll('.banner').forEach(b => b.remove()); __st.toast('a warning', 'warn'); __st.setTool('gain'); Object.assign(__st.toolParams.gain, { size: 30, opacity: 1, gmode: 'gain', gain: -24 }); });
+    const tb = await page.locator('.banner').first().boundingBox();
+    const n0 = await page.evaluate(() => __st.Hist.undo.length);
+    await page.mouse.move(tb.x - 40, tb.y - 30); await page.mouse.down(); await page.mouse.move(tb.x - 40, tb.y - 10, { steps: 3 }); await page.mouse.up();
+    const painted = await page.evaluate((n0) => __st.Hist.undo.length === n0 + 1, n0);
+    await page.evaluate(() => document.querySelectorAll('.banner').forEach(b => b.remove()));
+    r.painted = painted;
+    return { pass: r.at45 && !r.at55 && r.warnStays && r.warnSurvives && !r.cover && r.count === 3 && painted, detail: JSON.stringify(r) };
   },
   // AC34: value-field scrub: +20 px on Size = +20; Shift = +2; Esc restores; layer-opacity scrub is one undo entry.
   async AC34(page){
@@ -580,13 +591,16 @@ const tests = {
       for (let i = 1; i <= 10; i++) await page.mouse.move(x + dx * i / 10, y); await page.mouse.up(); if (shift) await page.keyboard.up('Shift'); };
     await drag('#v_size', 20); const a = await page.evaluate(() => __st.toolParams.gain.size);
     await drag('#v_size', 20, true); const b = await page.evaluate(() => __st.toolParams.gain.size);
-    await page.locator('#v_size').dblclick(); await page.keyboard.type('123'); await page.keyboard.press('Escape');
+    await page.locator('#v_size').dblclick(); const opened = await page.evaluate(() => !!document.querySelector('#v_size input'));
+    await page.keyboard.type('123'); await page.keyboard.press('Escape');
     const c = await page.evaluate(() => __st.toolParams.gain.size);
+    await page.locator('#v_size').dblclick(); await page.keyboard.press('Control+a'); await page.keyboard.type('64'); await page.keyboard.press('Enter');
+    const e = await page.evaluate(() => __st.toolParams.gain.size);
     const n0 = await page.evaluate(() => { __st.addLayer('add'); return __st.Hist.undo.length; });
     await drag('#layers .layer:first-child .vf', -30);
     const r = await page.evaluate((n0) => ({ n: __st.Hist.undo.length - n0, op: __st.layers()[__st.S.layers.length - 1].opacity }), n0);
-    const pass = a === 70 && b === 72 && c === 72 && r.n === 1 && r.op < 0.8;
-    return { pass, detail: `size 50 -> +20px ${a} -> shift+20px ${b}; Esc keeps ${c}; opacity scrub ${r.op.toFixed(2)} as ${r.n} undo entry` };
+    const pass = a === 70 && b === 72 && opened && c === 72 && e === 64 && r.n === 1 && r.op < 0.8;
+    return { pass, detail: `size 50 -> +20px ${a} -> shift+20px ${b}; double-click opens input ${opened}; Esc keeps ${c}; Enter commits ${e}; opacity scrub ${r.op.toFixed(2)} as ${r.n} undo entry` };
   },
   // AC36: readout note names and dB.
   async AC36(page){
@@ -609,14 +623,22 @@ const tests = {
       let exact = got.length === x.length; for (let i = 0; exact && i < x.length; i++) if (got[i] !== x[i]) exact = false;
       const badge = !document.getElementById('abBadge').hidden;
       P.setAB('B'); P.playAll(); for (let i = 0; i < 100 && !P.cur; i++) await T.sleep(20); await T.sleep(300);
-      const t1 = P.ctx.currentTime, p1 = P.view().pos; P.setAB('A');
-      for (let i = 0; i < 100 && (P.cur.s1 - P.cur.s0) && P.cur.t0 < t1; i++) await T.sleep(10);
+      const t1 = P.ctx.currentTime, p1 = P.view().pos, srcB = P.cur; P.setAB('A');
+      for (let i = 0; i < 100 && P.cur === srcB; i++) await T.sleep(10);
+      const swapped = P.cur !== srcB;
       await T.sleep(120);
       const t2 = P.ctx.currentTime, p2 = P.view().pos, jump = Math.abs((p2 - p1) - (t2 - t1) * 48000) / 48;
+      // the A source really is the original: its samples at the current offset match the input
       P.stop(); P.setAB('B');
-      return { exact, badge, jumpMs: jump, mode: P.mode };
+      // loop and scrub modes also switch sources
+      const sw = async (start) => { start(); for (let i = 0; i < 100 && !P.cur; i++) await T.sleep(20); await T.sleep(60); const c0 = P.cur; P.setAB('A');
+        for (let i = 0; i < 100 && P.cur === c0; i++) await T.sleep(10); const ok = P.cur && P.cur !== c0 && P.cur.loop; P.stop(); P.setAB('B'); return !!ok; };
+      __st.selectRange(0.5, 1.5); const loopOk = await sw(() => P.loopSel()); __st.clearSelection();
+      const scrubOk = await sw(() => { P.scrubOn = true; P.scrubAt(80, true); }); P.scrubOn = false;
+      return { exact, badge, jumpMs: jump, swapped, loopOk, scrubOk };
     });
-    return { pass: r.exact && r.badge && r.jumpMs <= 1, detail: `A sample-exact ${r.exact}, badge ${r.badge}, switch moved ${r.jumpMs.toFixed(3)} ms` };
+    return { pass: r.exact && r.badge && r.swapped && r.jumpMs <= 1 && r.loopOk && r.scrubOk,
+      detail: `A sample-exact ${r.exact}, badge ${r.badge}, source swapped ${r.swapped}, switch moved ${r.jumpMs.toFixed(3)} ms; loop switches ${r.loopOk}, scrub switches ${r.scrubOk}` };
   },
   // AC39: meter: full-scale sine reads -3 dBFS RMS, 0 dBFS peak; clip latches above 0 dBFS.
   async AC39(page){
@@ -646,9 +668,15 @@ const tests = {
       for (let i = 0; i < 20; i++){ P.mode = P.mode; P.request({ s0: i * 1000, s1: i * 1000 + 20000, done: () => {} }); }
       for (let i = 0; i < 200 && !P.cur; i++) await T.sleep(20); await T.sleep(100);
       const ok = { mode: P.mode, scheduled: !!P.cur && !P.cur.loop, len: P.cur ? P.cur.s1 - P.cur.s0 : 0, btn: document.getElementById('btnPlay').classList.contains('on') };
-      P.stop(); P.scrubOn = false; return ok;
+      P.stop(); P.scrubOn = false;
+      // A/B pressed before the first play buffer arrived must not leave a silent "playing" state
+      P.playAll(); P.setAB('A'); for (let i = 0; i < 200 && !P.cur; i++) await T.sleep(20);
+      ok.abEarly = !!P.cur && P.mode === 'all'; P.stop(); P.setAB('B');
+      P.playAll(); P.playAll(); P.playAll(); for (let i = 0; i < 200 && !P.cur; i++) await T.sleep(20); await T.sleep(50);
+      ok.toggled = P.mode === 'all' && !!P.cur; P.stop();
+      return ok;
     });
-    return { pass: r.mode === 'all' && r.scheduled && r.len >= 20 * 48000 && r.btn, detail: JSON.stringify(r) };
+    return { pass: r.mode === 'all' && r.scheduled && r.len >= 20 * 48000 && r.btn && r.abEarly && r.toggled, detail: JSON.stringify(r) };
   },
   // AC44: Partial pen, 1000 Hz, 1 s, -20 dB on an empty Add layer.
   async AC44(page){
@@ -807,7 +835,7 @@ const tests = {
       return { red, keep };
     });
     const worst = Math.max(...r.red), keep = Math.max(...r.keep.map(Math.abs));
-    return { pass: worst <= -30 && keep < 1, detail: `50 Hz hum, harmonics 1-10 reduced by >= ${(-worst).toFixed(1)} dB; noise at 1/2/4 kHz changed ${keep.toFixed(2)} dB` };
+    return { pass: worst <= -40 && keep < 1, detail: `50 Hz hum, harmonics 1-10 reduced by >= ${(-worst).toFixed(1)} dB; noise at 1/2/4 kHz changed ${keep.toFixed(2)} dB` };
   },
   // AC54: no aliasing: harmonics stop below Nyquist - 2 bins; nothing below the fundamental appears.
   async AC54(page){
@@ -847,6 +875,107 @@ const tests = {
     await page.evaluate(() => { __st.clearSelection(); __st.setTool('gain'); });
     const pass = n1 === n0 + 1 && n2 === n1 && Math.abs(after - before) < 1e-6 * Math.max(1, before) && c2 > 0 && c2 < c1;
     return { pass, detail: `pen with Ctrl+Z mid-drag: ${n1 - n0} entry; Esc mid-drag: ${n2 - n1} entries, data unchanged ${Math.abs(after - before) < 1e-6 * Math.max(1, before)}; Alt-drag box ${c1} -> ${c2} cells` };
+  },
+  // ======== Review round 2 fixes ========
+  // AC56: swaps never build a backlog (scheduled start stays within one crossfade), and Stop silences every live source.
+  async AC56(page){
+    const r = await page.evaluate(async () => {
+      await __st.generateTestSpecimen('pink', 4); const P = __st.Player; P.ensure(); await P.ctx.resume();
+      const buf = new Float32Array(48000); for (let i = 0; i < buf.length; i++) buf[i] = 0.1 * Math.sin(i * 0.05);
+      P.mode = 'scrub'; let worst = 0;
+      for (let i = 0; i < 60; i++){ P.start(buf, 0, true, 0, !!P.cur); worst = Math.max(worst, P.cur.t0 - P.ctx.currentTime); if (i % 3 === 0) await T.sleep(4); }
+      const liveBefore = P.live.size; P.stop(); await T.sleep(150);
+      return { worstMs: worst * 1000, liveBefore, liveAfter: P.live.size };
+    });
+    return { pass: r.worstMs <= 30 && r.liveAfter === 0, detail: `60 rapid swaps: scheduled start at most ${r.worstMs.toFixed(1)} ms ahead (limit 30); live sources ${r.liveBefore} -> ${r.liveAfter} after Stop` };
+  },
+  // AC57: harmonics whose lobes overlap keep their level and pitch: 80 Hz at Default (3.4 bins apart) and
+  // 50 Hz at Tonal (4.3 bins). Below ~3 bins nothing can resolve them; the app warns to use Tonal.
+  async AC57(page){
+    const r = await page.evaluate(async () => {
+      const one = async (f0, preset) => {
+        await __st.loadFloat32(new Float32Array(48000 * 2)); if (__st.S.preset !== preset) await __st.changePreset(preset); __st.addLayer('add');
+        __st.applyStroke('pen', { tmode: 'draw', tlevel: -20, harmonics: 4, rolloff: 0, odd: false, width: 0, snap: false }, [{ t: 0.3, hz: f0 }, { t: 1.7, hz: f0 }], { shift: true });
+        const y = await __st.render(), a = 0.6 * 48000, b = 1.4 * 48000, g1 = T.goertzel(y, a, b, f0);
+        return [2, 3, 4].map(h => T.db(T.goertzel(y, a, b, f0 * h) / g1));
+      };
+      const d80 = await one(80, 'default'), t50 = await one(50, 'tonal');
+      await __st.changePreset('default');
+      document.querySelectorAll('.banner').forEach(b => b.remove());
+      await __st.loadFloat32(new Float32Array(48000)); __st.addLayer('add');
+      __st.applyStroke('pen', { tmode: 'draw', harmonics: 4 }, [{ t: 0.3, hz: 50 }, { t: 0.7, hz: 50 }], { shift: true });
+      const warned = [...document.querySelectorAll('.banner')].some(b => /Tonal/.test(b.textContent));
+      return { d80, t50, warned };
+    });
+    const worst = Math.max(...r.d80.map(Math.abs), ...r.t50.map(Math.abs));
+    return { pass: worst <= 1.5 && r.warned, detail: `harmonics 2-4 re fundamental: 80 Hz Default ${r.d80.map(d => d.toFixed(2)).join('/')} dB; 50 Hz Tonal ${r.t50.map(d => d.toFixed(2)).join('/')} dB; 50 Hz at Default warns ${r.warned}` };
+  },
+  // AC58: pointer stays visible with Shift+Space held, and after the element under a still mouse disappears.
+  async AC58(page){
+    const px = (p, x, y) => p.evaluate(([x, y]) => { const o = document.getElementById('overlay'), r = o.getBoundingClientRect(), d = devicePixelRatio;
+      const a = o.getContext('2d').getImageData((x - r.left - 10) * d, (y - r.top - 10) * d, 20 * d, 20 * d).data; let n = 0; for (let i = 3; i < a.length; i += 4) if (a[i] > 120) n++; return n; }, [x, y]);
+    const p2 = await page.context().newPage(); await p2.goto(FILE); await p2.evaluate(() => __st.ready);
+    const card = await p2.locator('#drop .card[data-demo="harmonic"]').boundingBox();
+    const cx = card.x + card.width / 2, cy = card.y + card.height / 2;
+    await p2.mouse.move(cx, cy); await p2.mouse.click(cx, cy);
+    await p2.waitForFunction(() => __st.S.loaded && !__st.S.busy); await p2.evaluate(() => { __st.Overlay.grid = false; document.querySelectorAll('.banner').forEach(b => b.remove()); });
+    await p2.waitForTimeout(150);
+    const still = { sys: await p2.evaluate(([x, y]) => getComputedStyle(document.elementFromPoint(x, y)).cursor, [cx, cy]), drawn: await px(p2, cx, cy) };
+    await p2.keyboard.down('Shift'); await p2.keyboard.down(' '); await p2.waitForTimeout(100);
+    const shiftSpace = { sys: await p2.evaluate(([x, y]) => getComputedStyle(document.elementFromPoint(x, y)).cursor, [cx, cy]), drawn: await px(p2, cx, cy) };
+    await p2.keyboard.up(' '); await p2.keyboard.up('Shift'); await p2.evaluate(() => __st.Player.stop()); await p2.close();
+    const ok = (c) => c.sys !== 'none' || c.drawn > 10;
+    return { pass: ok(still) && ok(shiftSpace), detail: `after a demo card vanished under a still mouse: system ${still.sys}, drawn px ${still.drawn}; Shift+Space held: system ${shiftSpace.sys}, drawn px ${shiftSpace.drawn}` };
+  },
+  // AC59: vertical pen drag draws a one-frame tick; harmonic-brush pitch follows the cursor when painting back; invert-add-invert keeps the right span.
+  async AC59(page){
+    const r = await page.evaluate(async () => {
+      await __st.loadFloat32(new Float32Array(48000 * 2)); __st.addLayer('add'); const S = __st.S, li = S.layers.length - 1;
+      const n0 = __st.Hist.undo.length;
+      __st.applyStroke('pen', { tmode: 'draw', tlevel: -20, harmonics: 1 }, [{ t: 1.0, hz: 300 }, { t: 1.0, hz: 900 }]);
+      let l = __st.getLayer(li), frames = new Set(); for (let i = 0; i < l.mag.length; i++) if (l.mag[i] > 0) frames.add(Math.floor(i / S.K));
+      const tick = { entries: __st.Hist.undo.length - n0, frames: frames.size };
+      await __st.undo();
+      __st.applyStroke('harm', { size: 60, tmode: 'draw', tlevel: -20, harmonics: 1, snap: false }, [{ t: 0.5, hz: 200 }, { t: 1.5, hz: 200 }, { t: 1.6, hz: 400 }, { t: 0.5, hz: 400 }]);
+      l = __st.getLayer(li); const f = Math.round(1.0 * 48000 / S.H); let mk = 0, mv = 0; for (let k = 0; k < S.K; k++) if (l.mag[f * S.K + k] > mv){ mv = l.mag[f * S.K + k]; mk = k; }
+      const follow = mk * 48000 / S.N;
+      __st.selectBox(0.5, 300, 1.0, 3000); __st.invertSelection(); __st.selectBox(1.5, 100, 1.9, 9000, 'sub'); __st.invertSelection();
+      const span = [S.selBox[0] * S.H / 48000, (S.selBox[1] + 1) * S.H / 48000];
+      __st.clearSelection();
+      return { tick, follow, span };
+    });
+    const pass = r.tick.entries === 1 && r.tick.frames === 1 && Math.abs(r.follow - 400) < 30 && r.span[0] <= 0.52 && r.span[1] >= 1.88;
+    return { pass, detail: `vertical pen drag: ${r.tick.entries} entry, ${r.tick.frames} frame; harmonic repainted at 400 Hz reads ${r.follow.toFixed(0)} Hz; invert/subtract/invert span ${r.span.map(v => v.toFixed(2)).join('–')} s` };
+  },
+  // AC60: Stop before the render keeps the resume point; Esc cancels a box drag and keeps the old selection; Space typed in a dropdown does not play.
+  async AC60(page){
+    await page.evaluate(async () => { await __st.generateTestSpecimen('pink', 10); document.querySelectorAll('.banner').forEach(b => b.remove()); __st.setTool('box'); __st.selectBox(0.5, 300, 1.0, 3000); });
+    const r1 = await page.evaluate(async () => { const P = __st.Player; P.ensure(); await P.ctx.resume(); P.stop(); P.startPos = 3 * 48000; P.playAll(); P.playAll(); await T.sleep(200); const sp = P.startPos; P.stop(); return sp; });
+    const box = await page.locator('#overlay').boundingBox();
+    const before = await page.evaluate(() => __st.sel().reduce((a, b) => a + b, 0));
+    await page.mouse.move(box.x + 600, box.y + 200); await page.mouse.down(); await page.mouse.move(box.x + 800, box.y + 400, { steps: 4 });
+    await page.keyboard.press('Escape'); await page.mouse.up();
+    const after = await page.evaluate(() => __st.sel() ? __st.sel().reduce((a, b) => a + b, 0) : 0);
+    // a plain Space tap on the canvas (play, then stop) first, so earlier key state cannot mask the bug
+    await page.locator('#overlay').focus(); await page.keyboard.press(' '); await page.waitForTimeout(50); await page.keyboard.press(' '); await page.waitForTimeout(50);
+    await page.evaluate(() => __st.Player.stop());
+    await page.locator('#selPreset').focus(); await page.keyboard.press(' '); await page.waitForTimeout(150);
+    const mode = await page.evaluate(() => __st.Player.mode);
+    await page.evaluate(() => { __st.clearSelection(); __st.setTool('gain'); __st.Player.stop(); document.activeElement.blur(); });
+    return { pass: r1 === 3 * 48000 && after === before && before > 0 && mode !== 'all', detail: `Stop before render: start position ${r1 / 48000} s kept; Esc mid box drag: ${before} -> ${after} cells; Space in a dropdown: player mode ${mode}` };
+  },
+  // AC61: after a patch, the incremental phase-vocoder render equals a from-scratch render (trapezoid kept at the patch edge).
+  async AC61(page){
+    const r = await page.evaluate(async () => {
+      const setup = async () => { await __st.loadFloat32(new Float32Array(48000 * 2)); __st.addLayer('add');
+        __st.applyStroke('pen', { tmode: 'draw', tlevel: -20, harmonics: 3, width: 0, snap: false }, [{ t: 0.2, hz: 200 }, { t: 1.8, hz: 900 }]); };
+      const edit = () => __st.applyStroke('gain', { size: 30, gmode: 'gain', gain: -6, opacity: 1 }, [{ t: 1.0, hz: 480 }, { t: 1.05, hz: 480 }]);
+      await setup(); edit(); const ref = await __st.render();           // PV computed from scratch on the final state
+      await setup(); await __st.render(); edit(); const inc = await __st.render(); // PV computed, then patched
+      let d = 0; for (let i = 0; i < ref.length; i++) d = Math.max(d, Math.abs(ref[i] - inc[i]));
+      return { d };
+    });
+    return { pass: r.d === 0, detail: `max |incremental - from-scratch| = ${r.d.toExponential(2)}` };
   },
   async AC20(page){
     const fs = require('fs');

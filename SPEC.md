@@ -566,7 +566,7 @@ Cut from the end. Screenshots before/after for each UI step (CLAUDE.md). Reviewe
 - **Empty state (U5, static).** A dashed drop zone, Open file, and four demo cards: Door + whale, Harmonic, Vowel, Pink noise. Drag-over sets `dropEffect = copy` and the copy cursor. Busy states show `progress` on the stage.
 - **Before/after screenshots:** `tests/capture.cjs <prefix>` writes `docs/screens/<prefix>-*.png`. `before-*` shows P1; `after-*` shows round 2, including the harmonic cursor, the pen while drawing, box select with A/B and toasts, and the playing transport.
 
-**Tests (`node tests/acceptance.cjs`): 46/46 pass**, including two consecutive full runs. New checks:
+**Tests (`node tests/acceptance.cjs`): 46/46 passed at this point** (see §9.12 for the current count). New checks:
 
 | Check | Result |
 |---|---|
@@ -606,6 +606,49 @@ AC10 and AC11 still pass with all overlays on (AC42). AC21 now also exercises th
 
 **Still open after round 2:** everything below the cut (colour maps and colour bar, overview strip, Ramp, feather, logo variants, Bézier handle, thumbnails, animated empty state); the deferred items in §9.3; the P1 open list in §8.
 
+### 9.12 Review round 2 (reviewer subagent) and fixes
+The reviewer read the code (it cannot run it) and reported 5 high, 6 medium and 6 low-severity bugs, 6 spec gaps and 9 tests that passed without checking their criterion.
+- **All bugs are fixed.** Every fix has a check that fails on the pre-fix code. The one exception is the dropdown-Space case, which headless Chromium cannot reproduce: the select's picker swallows the keyup.
+
+| # | Finding | Fix | Check (fails before, passes after) |
+|---|---|---|---|
+| 1 | Crossfade backlog: every swap waited for the previous fade, so while painting, starts drifted further and further ahead; Stop silenced only the current source | A swap that arrives before the current source has started **replaces it at the same start time**; Stop fades or kills every live source; AC10 latency is measured to the scheduled start | AC56: 60 rapid swaps. Before: 1064 ms ahead, 48 sources still live after Stop. After: ≤ 14 ms, 0 live |
+| 2 | Draw mode lost harmonics whose lobes overlap: Stroke.write is first-write-wins at equal weight | `toneFrame` builds the column max first, then writes each bin once | AC57 |
+| 2b | (found while testing 2) Harmonics 3–4 bins apart were also resynthesised off pitch (160 Hz came out near 165 Hz and cancelled), because the neighbour's lobe biased the power centroid | The phase vocoder uses the **exact two-point Hann estimate** δ = (2a−1)/(a+1) when the other neighbour confirms a Hann lobe; otherwise it keeps the centroid, so stretched clone lobes are unchanged (AC18 880.3 Hz) | AC57: 80 Hz at Default, 50 Hz at Tonal, harmonics within 0.6 dB. Under 3 bins nothing can resolve them, so Draw warns to use Tonal |
+| 3 | A/B before the first buffer left a silent "playing" state; so did a failed render | setAB re-issues the dropped play/loop job; a failed render resets the transport | AC40 |
+| 4 | Shift+Space hid the drawn cursor | Shift+Space no longer sets pan mode | AC58 |
+| 5 | Pointer invisible after the element under a still mouse vanished (demo card, closed toast) | Window-level last pointer position plus `syncPointer()` each frame | AC58 |
+| 6 | A vertical pen drag or a click drew nothing; very low pitches were dropped silently | One-frame tick; warning below 2 bins | AC59 |
+| 7 | Harmonic-brush pitch was a running mean (painting back did not retune it); frames narrower than the brush were missed | The dab nearest each frame owns its pitch (ties go to the later dab); nearest-frame fallback | AC59 |
+| 8 | Invert / modify / invert gave a stale span | The span is always computed from the cells | AC59 |
+| 9 | Stop before the render arrived lost the resume point | Keep `startPos` unless play-all is really playing | AC60 |
+| 10 | Esc did not cancel a lasso/box/ruler drag | Esc cancels the drag and keeps the old selection | AC60 |
+| 11 | Space released in a dropdown or text field toggled playback | Keyup acts only on a Space whose keydown was handled | AC60 (regression guard only, see above) |
+| low | Phase depended on edit history: the first recomputed row after a patch skipped the trapezoid | `pvRow(t, freqOnly)` rebuilds the previous row's frequencies | AC61: incremental render = from-scratch render, bit-exact (was 0.147 off) |
+| low | Info toasts evicted warnings | Info is evicted first | AC33 |
+| low | Value fields did not take focus on click; the Alt colour flipped mid-stroke; a running loop ignored a new selection; the playhead stayed after playback ended | Fixed (focus on pointerdown; stroke Alt; `Player.reloop()`; `Overlay.dirty` on end) | — |
+
+**Spec and CLAUDE.md gaps fixed:**
+- `K`, `I` and `A` are listed in the View hint.
+- Pen, Harmonic and Box have panel hints; the pen hint carries the "pure only over quiet ground" caveat.
+- The de-hum warning also covers the pen's Cut mode.
+- The Floor value is a value field.
+- Controls are now at least 11–12 px: tool labels 12 px, key badges 11 px.
+- The clone and freeze markers use the boost colour (amber stays for warnings).
+- The Play button shows Stop while a play-all is requested or playing, and never in a stuck state (bug 3). A queued play can be cancelled with the same button.
+
+**Tests strengthened:**
+- AC24: cursor pixels counted with grid and readout off.
+- AC33: warnings persist and survive eviction; a stroke beside a toast paints.
+- AC34: the input opens; Enter commits.
+- AC38: the source really swaps; loop and scrub also switch.
+- AC31: the Graft panel is included.
+- AC32: transport and header shortcuts are named.
+- AC40: early A/B and Play toggles.
+- AC53: threshold −40 dB.
+
+**Results:** 52/52 checks pass (AC1–AC61 minus the below-cut ones), in two consecutive full runs.
+
 ## 7. Change log
 - v0.1 (2026-12-24): initial draft from brief. Not yet approved.
 - v0.1a (2026-12-24): critic findings (§5b) and questions 10–15 added. Not yet approved.
@@ -615,3 +658,4 @@ AC10 and AC11 still pass with all overlays on (AC42). AC21 now also exercises th
 - v1.3-draft (2026-12-24): §9 Round 2 draft (UI polish, Partial pen, Harmonic brush, Box/Range select, Ramp; AC25–AC52). Awaiting approval.
 - v1.3a-draft (2026-12-24): critic findings (§9.9) and consolidated questions (§9.10) added. Round 2 not yet approved.
 - v1.4 (2026-12-24): round 2 approved with all §9.10 defaults and built above the cut line (§9.11). Crossfades changed from equal-power to linear with never-cancelled two-stage gains, and stale renders are dropped. AC25–AC55 added (above-cut ones automated).
+- v1.4a (2026-12-24): review round 2 fixes (§9.12): crossfade backlog and Stop, overlapping harmonics (column max plus the two-point Hann estimate in the phase vocoder), two more invisible-pointer paths, and transport stuck states. AC56–AC61 added.
