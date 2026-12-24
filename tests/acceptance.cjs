@@ -792,6 +792,62 @@ const tests = {
     });
     return { pass: r.undoOk && r.redoOk && r.cancelOk && r.cancelOk2 && r.changed, detail: JSON.stringify(r) };
   },
+  // AC53: 50 Hz mains hum + harmonics over a noise floor, cut with the Harmonic brush at Tonal.
+  async AC53(page){
+    const r = await page.evaluate(async () => {
+      const n = 48000 * 3, x = new Float32Array(n), nz = __st.generate('pink', 3);
+      for (let i = 0; i < n; i++){ let v = 0; for (let h = 1; h <= 10; h++) v += Math.sin(2 * Math.PI * 50 * h * i / 48000) / h; x[i] = 0.08 * v + 0.05 * nz[i]; }
+      await __st.loadFloat32(x); await __st.changePreset('tonal'); __st.setActive(0);
+      __st.applyStroke('harm', { size: 1400, tip: 'hard', hardness: 1, opacity: 1, tmode: 'gain', tgain: -60, harmonics: 10, rolloff: 0, odd: false, width: 0, snap: false },
+        [{ t: 0.1, hz: 50 }, { t: 2.9, hz: 50 }], { shift: true });
+      const y = await __st.render(), a = 1.0 * 48000, b = 2.0 * 48000;
+      const red = []; for (let h = 1; h <= 10; h++) red.push(T.db(T.goertzel(y, a, b, 50 * h) / T.goertzel(x, a, b, 50 * h)));
+      const keep = []; for (const f of [1000, 2000, 4000]) keep.push(T.db(T.goertzel(y, a, b, f) / T.goertzel(x, a, b, f)));
+      await __st.changePreset('default');
+      return { red, keep };
+    });
+    const worst = Math.max(...r.red), keep = Math.max(...r.keep.map(Math.abs));
+    return { pass: worst <= -30 && keep < 1, detail: `50 Hz hum, harmonics 1-10 reduced by >= ${(-worst).toFixed(1)} dB; noise at 1/2/4 kHz changed ${keep.toFixed(2)} dB` };
+  },
+  // AC54: no aliasing: harmonics stop below Nyquist - 2 bins; nothing below the fundamental appears.
+  async AC54(page){
+    const r = await page.evaluate(async () => {
+      await __st.loadFloat32(new Float32Array(48000 * 2)); if (__st.S.preset !== 'default') await __st.changePreset('default'); __st.addLayer('add');
+      __st.applyStroke('pen', { tmode: 'draw', tlevel: -20, harmonics: 32, rolloff: 0, odd: false, width: 0, snap: false }, [{ t: 0.4, hz: 3100 }, { t: 1.6, hz: 3100 }], { shift: true });
+      const S = __st.S, l = __st.getLayer(S.layers.length - 1), D = 48000 / S.N; let maxHz = 0;
+      for (let i = 0; i < l.mag.length; i++) if (l.mag[i] > 0) maxHz = Math.max(maxHz, (i % S.K) * D);
+      const y = await __st.render(), a = 0.6 * 48000, b = 1.4 * 48000, g = T.goertzel(y, a, b, 3100);
+      let below = -300; for (const f of [500, 1000, 1550, 2000, 2700]) below = Math.max(below, T.db(T.goertzel(y, a, b, f) / g));
+      // harmonic centres must sit below Nyquist - 2 bins; their +/-2-bin lobes then end at or below Nyquist.
+      // At 3100 Hz the 7th harmonic (21.7 kHz) is kept and the 8th (24.8 kHz) is dropped.
+      let hmax = 1; while ((hmax + 1) * 3100 < 24000 - 2 * D) hmax++;
+      return { maxHz, limit: hmax * 3100 + 2 * D, below, hmax };
+    });
+    return { pass: r.maxHz <= r.limit && r.below <= -40, detail: `highest written bin ${r.maxHz.toFixed(0)} Hz (limit ${r.limit.toFixed(0)}: harmonic ${r.hmax} + lobe); energy below the fundamental ${r.below.toFixed(1)} dB` };
+  },
+  // AC55: modifier clashes. Ctrl+Z during a pen drag does nothing (the stroke continues and commits once);
+  // Esc during a drag cancels it; Alt-drag with the box tool subtracts.
+  async AC55(page){
+    await page.evaluate(async () => { await __st.generateTestSpecimen('pink'); __st.addLayer('add'); document.querySelectorAll('.banner').forEach(b => b.remove()); __st.setTool('pen'); });
+    const box = await page.locator('#overlay').boundingBox();
+    const n0 = await page.evaluate(() => __st.Hist.undo.length);
+    await page.mouse.move(box.x + 300, box.y + 300); await page.mouse.down(); await page.mouse.move(box.x + 450, box.y + 280, { steps: 4 });
+    await page.keyboard.press('Control+z'); await page.mouse.move(box.x + 500, box.y + 270, { steps: 3 }); await page.mouse.up();
+    const n1 = await page.evaluate(() => __st.Hist.undo.length);
+    const before = await page.evaluate(() => Array.from(__st.getLayer(__st.S.layers.length - 1).mag.slice(0, 200000)).reduce((a, b) => a + b, 0));
+    await page.mouse.move(box.x + 300, box.y + 400); await page.mouse.down(); await page.mouse.move(box.x + 600, box.y + 380, { steps: 4 });
+    await page.keyboard.press('Escape'); await page.mouse.up();
+    const after = await page.evaluate(() => Array.from(__st.getLayer(__st.S.layers.length - 1).mag.slice(0, 200000)).reduce((a, b) => a + b, 0));
+    const n2 = await page.evaluate(() => __st.Hist.undo.length);
+    await page.evaluate(() => __st.setTool('box'));
+    await page.mouse.move(box.x + 200, box.y + 200); await page.mouse.down(); await page.mouse.move(box.x + 500, box.y + 500, { steps: 4 }); await page.mouse.up();
+    const c1 = await page.evaluate(() => __st.sel().reduce((a, b) => a + b, 0));
+    await page.keyboard.down('Alt'); await page.mouse.move(box.x + 300, box.y + 300); await page.mouse.down(); await page.mouse.move(box.x + 400, box.y + 400, { steps: 4 }); await page.mouse.up(); await page.keyboard.up('Alt');
+    const c2 = await page.evaluate(() => __st.sel().reduce((a, b) => a + b, 0));
+    await page.evaluate(() => { __st.clearSelection(); __st.setTool('gain'); });
+    const pass = n1 === n0 + 1 && n2 === n1 && Math.abs(after - before) < 1e-6 * Math.max(1, before) && c2 > 0 && c2 < c1;
+    return { pass, detail: `pen with Ctrl+Z mid-drag: ${n1 - n0} entry; Esc mid-drag: ${n2 - n1} entries, data unchanged ${Math.abs(after - before) < 1e-6 * Math.max(1, before)}; Alt-drag box ${c1} -> ${c2} cells` };
+  },
   async AC20(page){
     const fs = require('fs');
     const src = fs.readFileSync(path.resolve(__dirname, '..', 'index.html'), 'utf8');

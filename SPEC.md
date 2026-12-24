@@ -1,6 +1,6 @@
 # Spectral Taxidermy — Living Spec
 
-Status: **v1.0 — APPROVED by the user 2026-12-24 (all defaults in §6). Prototype 1 built** (`index.html`; tests in `tests/acceptance.cjs`). Where §3–§5 and §5b/§8 disagree, §5b and §8 win.
+Status: **v1.4 — Round 2 APPROVED by the user 2026-12-24 (all defaults in §9.10) and built above the cut line** (`index.html`; tests in `tests/acceptance.cjs`). P1 (§1–§8) approved earlier with all defaults in §6. Precedence: §9.11 > §9.9 > §9.1–§9.8 > §5b/§8 > §3–§5.
 Source brief: `docs/BRIEF.md`. This file records goals, decisions with reasons, and testable acceptance criteria. Update it after any work.
 
 ---
@@ -89,7 +89,7 @@ Synthesised phase uses a phase vocoder with identity phase locking that works fr
 This is computed in the worker as a forward pass, lazily, up to the last frame a render needs, and invalidated from the first dirty frame onward. *Reason:* gain edits keep their exact original phase, which keeps them transparent. Moved energy (smear, freeze, clone, graft with stretch or loop, paint layers) gets phase that is consistent from frame to frame. Because `f̂` comes from magnitude, pitch-shifted clones actually sound at the shifted pitch. Aligned graft uses donor phase, which sounds better than synthesised phase for a carrier.
 
 **D4. Live playback: re-rendered buffers, not AudioWorklet streaming.** The worker renders time-domain audio on request. The main thread plays it with `AudioBufferSourceNode`s.
-- **Scrub loop.** Length L defaults to 400 ms (range 100–2000 ms), centred on the cursor time. It is active while painting, or while hovering with scrub toggled on (`Q`). The loop seam has a baked-in 10 ms crossfade. After each dab, or when the cursor moves more than L/4, a re-render is requested: at most one in flight and one pending, with the latest request winning. The new buffer starts at the same loop offset with a 20 ms equal-power crossfade.
+- **Scrub loop.** Length L defaults to 400 ms (range 100–2000 ms), centred on the cursor time. It is active while painting, or while hovering with scrub toggled on (`Q`). The loop seam has a baked-in 10 ms crossfade. After each dab, or when the cursor moves more than L/4, a re-render is requested: at most one in flight and one pending, with the latest request winning. The new buffer starts at the same loop offset with a 20 ms crossfade (linear since v1.4, see §9.11; equal-power overshot on correlated buffers).
 - **Play all and loop selection.** A chunk scheduler renders 250 ms chunks, keeping 2 chunks ahead, and schedules them back to back at sample-exact times. Each chunk is an exact slice of the full ISTFT (rendered with the frames that overlap it), so the joins are seamless. Edits made during playback are heard within ≤ 500 ms.
 - *Reason:* there is no real-time-thread DSP and no AudioWorklet dependency. The same code renders live audio and export, so what you hear is what you export, and it can be tested offline. Measured latency (render < 10 ms plus a 20 ms fade) meets the 100 ms target. Cost: playback can't follow a continuously moving cursor sample-by-sample, which P1 accepts.
 
@@ -272,7 +272,7 @@ Decisions made while building, with reasons. Each one either refines or override
 - A preset change is an undoable `grid` entry whenever the old layers fit the budget. Undoing it re-analyses with the old preset, which is deterministic, so the worker phases are restored exactly. If the old layers don't fit, the user must confirm a non-undoable change first.
 
 **I6. Playback.**
-- Play-all renders the whole file once. When edits happen during playback, it re-renders after a 150 ms debounce and swaps in the new buffer at the current position with a 20 ms equal-power crossfade.
+- Play-all renders the whole file once. When edits happen during playback, it re-renders after a 150 ms debounce and swaps in the new buffer at the current position with a 20 ms crossfade (linear since v1.4, see §9.11).
 - The chunk scheduler and AC12 are dropped (§5b-4).
 - The scrub loop works as in D4 and always plays while painting.
 
@@ -356,9 +356,9 @@ The manual checks (AC13 clicks by ear, AC16/AC17 listening, AC23 visual rules) n
 
 **Rule for future rounds:** every UI state (empty, loading, loaded, busy, panning) is checked for a visible pointer, with an acceptance criterion per state.
 
-## 9. Round 2: UI polish and drawing tools (DRAFT, awaiting approval)
+## 9. Round 2: UI polish and drawing tools (APPROVED, built above the cut)
 
-Status: **draft for user approval. Nothing in this section is built.** It extends §3–§5 and §8; where they disagree, this section wins once approved. One builder only (the app is still one file).
+Status: **approved by the user with all §9.10 defaults; build steps 1–10 done, step 11 as static cards (see §9.11).** It extends §3–§5 and §8; where they disagree, this section wins, and §9.9 (critic) and §9.11 (as built) win over §9.1–§9.8. One builder only (the app is still one file).
 
 ### 9.1 Goals
 - **R2-G1 Looks like an instrument.** One coherent visual language: one icon set, one slider style, readouts that never wrap, notices that stay out of the way.
@@ -515,6 +515,97 @@ Cut from the end. Screenshots before/after for each UI step (CLAUDE.md). Reviewe
 9. **Boost cursor colour.** *Default: warm white-orange (amber stays the warning colour).*
 10. **Pen pressure.** *Default: defer until it can be tested on a tablet.*
 
+### 9.11 Implementation notes (Round 2 build)
+**As built, above the cut line.** Build steps 1–10, plus step 11 as static demo cards (the animation is below the cut per §9.9-7).
+- **Icons (U1).** One `ICONS` table of 20×20 path data feeds both the inline SVG sprite (`buildSprite()`, built at init by parsing HTML so no namespace URL appears in the file, keeping AC20) and `Path2D` icons drawn beside the canvas cursor.
+- **Sliders and value fields (U2).** Native ranges are styled with a teal fill through `--f0`/`--f1`; bipolar ranges fill from 0. Each value field is a fixed-width monospace span:
+  - drag to scrub at 1 step/px (Shift ×0.1);
+  - double-click to type, Enter commits, Esc restores;
+  - arrows step (Shift ×10).
+  Layer-opacity scrubbing is one undo entry. Values are formatted from the step size (step ≥ 0.1 gives 1 decimal); "dB/oct" is shortened to "dB/o" so the widest value fits.
+- **Toasts (U4).** Bottom-right, at most 3 (oldest goes first). Info closes after 5 s, and hover pauses the timer. Warnings and errors stay until closed. The Canvas2D fallback also shows a persistent amber `Canvas2D` badge in the transport.
+- **Cursor (U6).**
+  - The ring colour shows intent: warm white-orange `#f6d2ae` for boost, teal for cut, text colour for draw, muted for erase. Alt flips it live.
+  - A **centre crosshair is always drawn**, so a huge or transparent brush never hides the pointer. AC27 caught this case with size 400 and opacity 0.
+  - The tool icon sits at the ring's top-right.
+  - The Harmonic brush and Pen show tick marks where each harmonic will land.
+  - Graft without a donor draws an amber slashed circle.
+  - Readout: `t · f · note ±cents · dB`, with A4 = 440 Hz and silent cells shown as `−∞ dB`.
+  - Grid: octave lines at C, plus time lines.
+  - Toggles: readout `I`, grid `K`.
+- **Time ruler and selection (U9, U10).**
+  - A 16 px ruler runs along the top. Dragging on it selects a full-height time range with any tool, and the cursor there is `col-resize`.
+  - Box select is `R`.
+  - Lasso, box and range all take modifiers: Shift adds; Ctrl, Cmd or Alt subtracts.
+  - Selections stay boolean (§9.9-7). Each part keeps its polygon for drawing (subtracted parts are drawn muted and dashed).
+  - Edge bins use a 1e-9 tolerance, so a box edge exactly on a bin centre includes that bin (AC49 found the float round-trip loss).
+- **Tone tools (§9.5, §9.9-2/3/5/6).** `toneFrame()` writes one frame of a harmonic stack.
+  - **Draw mode:** the target is sine amplitude × N/4 × the Hann main lobe (±2 bins, normalised). Width > 0 takes the max with a Gaussian of that width, and the cells get **phase tag 3** (a deterministic hash-random phase that is never locked). Sound layers use `max(base, target)`. Multiply and Mask layers lerp to the target gain: the first version used max there and could never cut, which AC52 found.
+  - **Gain mode:** a flat notch of ±(2 bins + width) with a one-bin cosine edge.
+  - **Harmonic limits:** h·f < Nyquist − 2Δf, and f ≥ 2Δf.
+  - **Pen:** a straight line in (t, log f), single-valued in time. Shift holds the start pitch. It is re-rendered from the stroke base on every move (`Stroke.resetFrames`), with raised-cosine attack and release.
+  - **Harmonic brush:** per frame, f0 is the falloff-weighted mean of the pitches of nearby dabs, and the weight is their maximum falloff. Shift locks f0.
+  - Esc during any stroke restores it (`Stroke.cancel`) and leaves no history entry.
+  - Snap rounds to 12-TET.
+  - A one-time warning suggests Tonal when harmonics are less than 4 bins apart.
+- **Phase vocoder (§9.9-4).** Synthesised peaks advance by the trapezoid ½(ω_prev + ω_cur)·H. `lastW` holds the previous synthesised row's per-bin region frequency and is reset when rows are not consecutive. AC15 and AC18 were unchanged (0.00 Hz; 880.4 Hz).
+- **Transport (U7).**
+  - Icon buttons and an LCD time display (18 px, the flagged exception from §9.9-9).
+  - A **pre-fader** meter: sources feed a bus that goes to master, and the analyser taps the bus. It shows RMS, peak and a 1.5 s hold. The clip light latches above 0 dBFS; click it to clear.
+  - **A/B (`A`):** A returns `S.specSamples` sample-exactly, without the worker. Painting while on A switches to B.
+  - The **play-all / loop job has its own slot** (`pendingAll`) that runs before scrub jobs.
+  - A **generation counter** (bumped by Stop, load and A/B) drops stale renders, so an old file's render can no longer play after a load.
+- **Swaps (a real bug that AC39 found).** P1 crossfaded with equal-power sin/cos curves. Every swap here is between nearly identical buffers (a re-render after an edit, or A/B), so equal-power gives up to +3 dB. Worse, a swap that landed mid-fade, or on a cold or busy audio context, could briefly play both sources at full gain (measured: up to +5 dB on a 0.9 sine). The fix has four parts:
+  - **linear** fades, which sum to exactly 1 for correlated buffers;
+  - two gain stages per source (fade-in, fade-out), each automated once and never cancelled;
+  - a new swap waits until the previous crossfade ends, so at most two sources overlap;
+  - a new source's intrinsic gain starts at 0, so if the audio thread runs ahead of the scheduled events the source is briefly silent rather than at the default gain of 1.
+
+  Verified by AC39: 6 rapid A/B swaps of a 0.9 sine peak at −0.92 dBFS. A stall test (15–30 ms main-thread stalls) and cold-page runs measure a total gain of exactly 1.
+- **Layer cards (U3, without thumbnails).** Eye and headphone icons, small-caps names, a blend badge select (BASE/ADD/MUL/MAX/MASK), a kind stripe (orange specimen, violet donor, teal paint), and an opacity value field.
+- **Empty state (U5, static).** A dashed drop zone, Open file, and four demo cards: Door + whale, Harmonic, Vowel, Pink noise. Drag-over sets `dropEffect = copy` and the copy cursor. Busy states show `progress` on the stage.
+- **Before/after screenshots:** `tests/capture.cjs <prefix>` writes `docs/screens/<prefix>-*.png`. `before-*` shows P1; `after-*` shows round 2, including the harmonic cursor, the pen while drawing, box select with A/B and toasts, and the playing transport.
+
+**Tests (`node tests/acceptance.cjs`): 46/46 pass**, including two consecutive full runs. New checks:
+
+| Check | Result |
+|---|---|
+| AC25 | 88 empty-stage points, none with `cursor:none`; cards `pointer` |
+| AC26 | drag-over `dropEffect` copy and cursor copy; analysis `progress` |
+| AC27 | all 10 tools: system `none` and the drawn cursor visible at size 400 / opacity 0; graft slashed circle |
+| AC29 | ruler `col-resize`; toast `default` with the drawn cursor hidden; value field `ew-resize` |
+| AC30 | export busy `progress` |
+| AC31 | 171 value fields checked at both extremes at 1280×720 and 1920×1080; none wraps or overflows |
+| AC32 | every control has a title; 31 icon uses all resolve to a symbol |
+| AC33 | info toast closes in 5 ± 0.5 s; max 3 |
+| AC34 | scrub +20 / Shift +2 / Esc; opacity scrub = 1 undo entry |
+| AC36 | `A4 +0¢`, `A4 +25¢`, `C4 +0¢`; dB error 0.000 |
+| AC38 | A sample-exact; switch moves 0.000 ms |
+| AC39 | RMS −3.01, peak 0.00 dBFS; clip latch; swaps peak −0.92 dBFS |
+| AC40 | play-all survives 20 scrub requests |
+| AC44 | 1000.0 Hz, −20.01 dBFS, off-partial −138 dB, no end click |
+| AC45 | glide within 0.05 % (default preset) |
+| AC46 | rolloff max error 0.01 dB; odd-only even harmonics −172 dB |
+| AC47 | de-hum −58.9 dB at the harmonics, 0.05 dB midway (harmonic tone over pink noise, Tonal) |
+| AC48 | snap ≤ 0.17 ¢ |
+| AC49 | box/add/sub/range cell sets exact; DOM drags with Shift/Ctrl |
+| AC52 | new tools undo/redo bit-exact; Esc-cancel leaves data and history unchanged |
+| AC53 | 50 Hz mains de-hum: −59.7 dB, noise unchanged |
+| AC54 | no aliasing: top harmonic and its lobe below Nyquist; nothing below the fundamental |
+| AC55 | Ctrl+Z mid-pen-drag ignored (one entry); Esc mid-drag cancels; Alt-drag box subtracts |
+
+AC10 and AC11 still pass with all overlays on (AC42). AC21 now also exercises the pen, harmonic brush and box/range selections.
+
+**Differences from the draft, and things not done:**
+- AC28 (pending Bézier handle), AC35 (thumbnails), AC37 (animated empty state), AC41 (colour maps, overview) and AC50/AC51 (feather, Ramp) are **below the cut and not built**.
+- The `Uint8` selection weight is not built (it goes with feather).
+- AC43 is covered by the capture script; manual sign-off by the user is still pending.
+- AC38's "[M] no click on switch" is not yet checked by ear.
+- **Known limit: fast glides at Tonal (4096/1024).** A 2 oct/s glide drawn at Tonal has one zero-crossing period off by about 12 %, because frames two hops apart carry different fixed frequencies and beat against each other. It is accurate at Default (0.05 %) and Transient (0.02 %). AC45 is specified at the default preset. A fix would need a chirp-shaped kernel per frame.
+- The pen and harmonic brush are pure only over quiet ground. Over existing content, the mixed phase sources can beat (§9.9-5), and the tool hints do not yet say so.
+
+**Still open after round 2:** everything below the cut (colour maps and colour bar, overview strip, Ramp, feather, logo variants, Bézier handle, thumbnails, animated empty state); the deferred items in §9.3; the P1 open list in §8.
+
 ## 7. Change log
 - v0.1 (2026-12-24): initial draft from brief. Not yet approved.
 - v0.1a (2026-12-24): critic findings (§5b) and questions 10–15 added. Not yet approved.
@@ -523,3 +614,4 @@ Cut from the end. Screenshots before/after for each UI step (CLAUDE.md). Reviewe
 - v1.2 (2026-12-24): invisible-pointer bug fixed; AC24 added.
 - v1.3-draft (2026-12-24): §9 Round 2 draft (UI polish, Partial pen, Harmonic brush, Box/Range select, Ramp; AC25–AC52). Awaiting approval.
 - v1.3a-draft (2026-12-24): critic findings (§9.9) and consolidated questions (§9.10) added. Round 2 not yet approved.
+- v1.4 (2026-12-24): round 2 approved with all §9.10 defaults and built above the cut line (§9.11). Crossfades changed from equal-power to linear with never-cancelled two-stage gains, and stale renders are dropped. AC25–AC55 added (above-cut ones automated).

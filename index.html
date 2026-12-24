@@ -1925,7 +1925,7 @@ const Player = {
   ctx: null, master: null, cur: null, mode: null, // 'all' | 'sel' | 'scrub'
   scrubOn: false, loopMs: 400, painting: false, cursorF: 0, lastScrubCenter: -1e9,
   req: { inflight: false, pending: null, pendingAll: null }, editTimer: 0, startPos: 0, dabTime: 0,
-  ab: 'B', bus: null, analyser: null, meterBuf: null, peakHold: -120, peakT: 0, clip: false, rmsDb: -120, peakDb: -120,
+  ab: 'B', gen: 0, bus: null, live: new Set(), analyser: null, meterBuf: null, peakHold: -120, peakT: 0, clip: false, rmsDb: -120, peakDb: -120,
   ensure(){
     if (this.ctx) return true;
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -1956,37 +1956,41 @@ const Player = {
     const buf = ctx.createBuffer(1, Math.max(1, samples.length), SR);
     buf.copyToChannel(samples, 0);
     const node = ctx.createBufferSource(); node.buffer = buf; node.loop = loop;
-    const g = ctx.createGain(); node.connect(g); g.connect(this.bus);
+    // Two gain stages per source, each automated once and never cancelled: g fades in, gOut fades out.
+    // (cancelAndHoldAtTime at the exact end of a ramp proved unreliable and let swaps overshoot.)
+    const g = ctx.createGain(), gOut = ctx.createGain(); node.connect(g); g.connect(gOut); gOut.connect(this.bus);
     // Start after any crossfade still running, so at most two sources overlap (their gains sum to 1).
-    const FADE = 0.02, lead = Math.max(0.005, (this.fadeEnd || 0) - ctx.currentTime), now = ctx.currentTime + lead;
+    // Nothing slow may run between computing `now` and the last schedule call: the old fade-out is
+    // scheduled first, then the new fade-in, so a main-thread stall cannot leave both at full gain.
+    const FADE = 0.02, old = this.cur;
+    let offS0 = offSamples;
+    const lead = Math.max(0.005, (this.fadeEnd || 0) - ctx.currentTime), now = ctx.currentTime + lead;
+    if (old){ this.fadeOut(old, now, FADE); this.fadeEnd = now + FADE; }
     // Linear fades: every swap here is between near-identical (correlated) buffers (re-render after an
     // edit, A/B), and linear in + linear out sums to exactly 1. Equal-power would bump them by up to +3 dB.
-    if (fade){ g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(1, now + FADE); } else g.gain.value = 1;
-    // Offsets are measured at currentTime; the node starts LEAD later, so advance the offset to match.
-    let offS = offSamples + (fade ? lead * SR : 0);
+    // Intrinsic value 0 first: if the audio thread runs ahead of the scheduled events (cold or busy
+    // context), the new source is briefly silent instead of playing at the default gain of 1.
+    if (fade){ g.gain.value = 0; g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(1, now + FADE); } else g.gain.value = 1;
+    // Offsets are measured at currentTime; the node starts `lead` later, so advance the offset to match.
+    let offS = offS0 + (fade ? lead * SR : 0);
     if (loop) offS = ((offS % samples.length) + samples.length) % samples.length;
     const off = clamp(offS / SR, 0, Math.max(0, buf.duration - 1e-4));
     node.start(now, off);
-    const old = this.cur;
-    if (old){ this.fadeOut(old, now, FADE); this.fadeEnd = now + FADE; }
-    const cur = { node, g, s0, s1: s0 + samples.length, loop, t0: now, off: off * SR, fadeIn: fade ? [now, now + FADE] : null };
+    const cur = { node, g, gOut, s0, s1: s0 + samples.length, loop, t0: now, off: off * SR };
+    this.live.add(cur); node.addEventListener('ended', () => this.live.delete(cur));
     node.onended = () => { if (this.cur === cur){ this.cur = null; if (this.mode === 'all') this.startPos = 0; this.mode = null; UI.transport(); } };
     this.cur = cur;
   },
-  // Gain of a source at time t, from its own fade-in times (AudioParam.value cannot be trusted mid-automation).
-  gainAt(c, t){ return c.fadeIn ? clamp((t - c.fadeIn[0]) / (c.fadeIn[1] - c.fadeIn[0]), 0, 1) : 1; },
-  // Fade a source out from wherever it is, even mid fade-in: hold its current gain, then ramp to 0.
+  // Fade a source out (once). The ramp starts no earlier than its fade-in ends (start() waits for
+  // the previous crossfade), so in x out never exceeds 1; a stop mid fade-in just multiplies down.
   fadeOut(c, now, dur){
-    const p = c.g.gain, h = this.gainAt(c, now);
-    try {
-      if (p.cancelAndHoldAtTime) p.cancelAndHoldAtTime(now); else { p.cancelScheduledValues(0); p.setValueAtTime(h, this.ctx.currentTime); }
-      p.setValueAtTime(h, now); p.linearRampToValueAtTime(0, now + dur);
-    } catch { try { p.cancelScheduledValues(0); p.value = 0; } catch {} }
-    c.fadeIn = null; c.out = true;
+    if (c.out) return; c.out = true;
+    try { c.gOut.gain.setValueAtTime(1, now); c.gOut.gain.linearRampToValueAtTime(0, now + dur); } catch { c.gOut.gain.value = 0; }
     try { c.node.stop(now + dur + 0.01); } catch {}
   },
   stop(){
     const c = this.cur; this.cur = null; this.mode = null;
+    this.gen++; this.req.pending = null; this.req.pendingAll = null; clearTimeout(this.editTimer);
     if (c && this.ctx) this.fadeOut(c, this.ctx.currentTime + 0.002, 0.03);
     UI.transport(); Overlay.dirty = true;
   },
@@ -1999,6 +2003,8 @@ const Player = {
   // Render queue: one job in flight. Scrub jobs are latest-wins; a play-all/loop job ('all') has its own
   // slot that scrub jobs can never replace, and it runs first.
   request(job){
+    if (job.gen == null) job.gen = this.gen;
+    if (job.gen !== this.gen) return; // stale: issued before a stop, load or A/B switch
     if (this.ab === 'A'){ const d = this.original(job.s0, job.s1); Promise.resolve().then(() => job.done(d)); return; }
     if (this.req.inflight){
       if (job.kind === 'all'){ this.req.pendingAll = job; return; }
@@ -2011,7 +2017,7 @@ const Player = {
     const t0 = performance.now();
     call({ type: 'render', s0: job.s0, s1: job.s1 }).then((d) => {
       pushStat(stats.renderMs, performance.now() - t0);
-      if (this.ab === 'A') return; // switched to A while this B render ran: drop it
+      if (job.gen !== this.gen) return; // stopped, reloaded or switched A/B while this ran: drop it
       job.done(d.data);
     }).catch((e) => banner('Render failed: ' + e.message, 'err')).finally(() => {
       this.req.inflight = false;
@@ -2023,7 +2029,7 @@ const Player = {
   // A/B switch: keeps the position; the swap uses the usual 20 ms equal-power crossfade.
   setAB(v){
     if (v === this.ab) return;
-    this.ab = v; UI.transport();
+    this.ab = v; this.gen++; this.req.pending = null; this.req.pendingAll = null; UI.transport();
     const c = this.cur; if (!c) return;
     if (this.mode === 'all'){ const pos = this.view() ? this.view().pos : 0;
       this.request({ kind: 'all', s0: 0, s1: S.len, done: (d) => { if (this.mode === 'all' && this.cur) this.start(d, 0, false, this.view() ? this.view().pos : pos, true); } }); }
