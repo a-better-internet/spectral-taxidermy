@@ -1,0 +1,2233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spectral Taxidermy</title>
+<style>
+:root{
+  --ground:#121a18; --panel:#1a2421; --panel2:#212e2a; --line:#2c3b37;
+  --accent:#3aa892; --accent2:#2a7e6d; --text:#e6ece9; --muted:#8a9a95; --warn:#e0a040; --err:#e06060;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--ground);color:var(--text);
+  font:12.5px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;overflow:hidden}
+body{display:grid;grid-template-rows:40px 1fr 46px;grid-template-columns:64px 1fr 292px;height:100vh}
+button,select,input{font:inherit;color:var(--text)}
+button{background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:4px 9px;cursor:pointer}
+button:hover{border-color:var(--accent)}
+button:disabled{opacity:.4;cursor:default;border-color:var(--line)}
+button.on{background:var(--accent2);border-color:var(--accent)}
+button.primary{background:var(--accent2);border-color:var(--accent)}
+select{background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:3px 4px}
+input[type=range]{accent-color:var(--accent);width:100%;margin:0}
+input[type=checkbox]{accent-color:var(--accent)}
+.mono{font-family:var(--mono);font-size:12px}
+.muted{color:var(--muted)}
+
+header{grid-column:1/-1;display:flex;align-items:center;gap:8px;padding:0 10px;background:var(--panel);border-bottom:1px solid var(--line)}
+header h1{font-size:14px;margin:0 10px 0 0;letter-spacing:.04em;font-weight:650}
+header h1 span{color:var(--accent)}
+header .sep{width:1px;height:22px;background:var(--line);margin:0 4px}
+header .grow{flex:1}
+
+#tools{grid-row:2;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;gap:4px;padding:6px 5px;overflow-y:auto}
+#tools button{display:flex;flex-direction:column;align-items:center;gap:1px;padding:6px 2px;font-size:11px;width:100%}
+#tools button .g{font-size:17px;line-height:18px}
+#tools button .k{font-family:var(--mono);font-size:10px;color:var(--muted)}
+#tools button.on .k{color:var(--text)}
+#tools hr{border:0;border-top:1px solid var(--line);width:100%;margin:4px 0}
+
+#stage{grid-row:2;position:relative;overflow:hidden;background:#0b100f}
+#stage canvas{position:absolute;left:0;top:0;width:100%;height:100%}
+#overlay{cursor:none;touch-action:none}
+#drop{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;
+  color:var(--muted);text-align:center;pointer-events:none}
+#drop h2{color:var(--text);font-weight:600;font-size:20px;margin:0}
+#drop .pick{pointer-events:auto;display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+#stage.dragover::after{content:"Drop to load";position:absolute;inset:10px;border:2px dashed var(--accent);border-radius:8px;
+  display:flex;align-items:center;justify-content:center;color:var(--accent);font-size:18px;background:rgba(18,26,24,.6)}
+#banners{position:absolute;left:50%;top:8px;transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;z-index:5;max-width:80%;pointer-events:none}
+.banner{background:var(--panel2);border:1px solid var(--line);border-left:3px solid var(--accent);padding:6px 10px;border-radius:4px;
+  display:flex;gap:10px;align-items:center;box-shadow:0 4px 18px rgba(0,0,0,.4)}
+.banner.warn{border-left-color:var(--warn)} .banner.err{border-left-color:var(--err)}
+.banner button{padding:1px 6px;pointer-events:auto}
+.banner{opacity:.94}
+#busy{position:absolute;inset:0;background:rgba(11,16,15,.72);display:none;align-items:center;justify-content:center;z-index:6;flex-direction:column;gap:10px}
+#busy.show{display:flex}
+#busy .bar{width:260px;height:6px;background:var(--line);border-radius:3px;overflow:hidden}
+#busy .bar div{height:100%;width:0;background:var(--accent)}
+
+#panel{grid-row:2;background:var(--panel);border-left:1px solid var(--line);overflow-y:auto;padding:0 0 20px}
+#panel section{border-bottom:1px solid var(--line);padding:8px 10px}
+#panel h3{margin:0 0 6px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:600;display:flex;align-items:center;gap:6px}
+#panel h3 .grow{flex:1}
+.row{display:grid;grid-template-columns:72px 1fr 70px;gap:6px;align-items:center;margin:4px 0}
+.row label{color:var(--muted)}
+.row .val{text-align:right;white-space:nowrap;font-size:11.5px}
+.row.wide{grid-template-columns:72px 1fr}
+.btns{display:flex;gap:5px;flex-wrap:wrap;margin-top:4px}
+.btns button{padding:3px 7px}
+.hint{color:var(--muted);font-size:11.5px;margin-top:4px}
+
+#layers{display:flex;flex-direction:column;gap:4px}
+.layer{background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:5px 6px;display:grid;
+  grid-template-columns:22px 22px 1fr auto;gap:4px;align-items:center;cursor:pointer}
+.layer.active{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
+.layer .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.layer .ic{padding:0;width:22px;height:20px;font-size:11px;font-family:var(--mono)}
+.layer .sub{grid-column:1/-1;display:grid;grid-template-columns:84px 1fr 34px auto;gap:4px;align-items:center}
+.layer .sub select{padding:1px 2px;font-size:11.5px}
+.layer .mv button{padding:0 4px;font-size:10px}
+.layer.muted .nm{color:var(--muted);text-decoration:line-through}
+
+footer{grid-column:1/-1;display:flex;align-items:center;gap:8px;padding:0 10px;background:var(--panel);border-top:1px solid var(--line)}
+footer .grow{flex:1}
+footer .ro{font-family:var(--mono);font-size:12px;color:var(--muted);white-space:nowrap}
+footer .ro b{color:var(--text);font-weight:500}
+footer input[type=range]{width:90px}
+kbd{font-family:var(--mono);font-size:10.5px;border:1px solid var(--line);border-radius:3px;padding:0 3px;color:var(--muted)}
+</style>
+</head>
+<body>
+<header>
+  <h1>SPECTRAL <span>TAXIDERMY</span></h1>
+  <button id="btnOpen" title="Open a specimen audio file (O). Up to 60 s; longer files are truncated.">Open specimen…</button>
+  <select id="selDemo" title="Generate a built-in test specimen">
+    <option value="">Demo specimen…</option>
+    <option value="slam">Door slam</option>
+    <option value="glide">Whale-like glide</option>
+    <option value="vowel">Vowel (a→i)</option>
+    <option value="harmonic">Harmonic tone 110 Hz</option>
+    <option value="burst">Harmonic burst 50 ms</option>
+    <option value="sine">Sine 440 Hz</option>
+    <option value="chirp">Log chirp</option>
+    <option value="pink">Pink noise</option>
+    <option value="noise">Noise burst</option>
+  </select>
+  <span class="sep"></span>
+  <button id="btnDonor" title="Load a donor file as a layer and graft source (D)" disabled>Load donor…</button>
+  <select id="selDemoDonor" title="Generate a built-in donor" disabled>
+    <option value="">Demo donor…</option>
+    <option value="glide">Whale-like glide</option>
+    <option value="vowel">Vowel (a→i)</option>
+    <option value="harmonic">Harmonic tone 110 Hz</option>
+    <option value="chirp">Log chirp</option>
+    <option value="pink">Pink noise</option>
+  </select>
+  <span class="grow"></span>
+  <button id="btnUndo" title="Undo (Ctrl+Z)" disabled>↶ Undo</button>
+  <button id="btnRedo" title="Redo (Ctrl+Shift+Z / Ctrl+Y)" disabled>↷ Redo</button>
+  <span class="sep"></span>
+  <button id="btnExport" class="primary" title="Export WAV (Ctrl+E)" disabled>Export WAV</button>
+  <input type="file" id="fileSpec" accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a,.aac,.webm" hidden>
+  <input type="file" id="fileDonor" accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a,.aac,.webm" hidden>
+</header>
+
+<nav id="tools"></nav>
+
+<main id="stage">
+  <canvas id="spec"></canvas>
+  <canvas id="overlay" tabindex="0"></canvas>
+  <div id="drop">
+    <h2>Drop a specimen here</h2>
+    <div>Any audio file up to 60 s. It is frozen into a spectrogram you can paint, cut, smear and graft.</div>
+    <div class="pick"><button id="btnOpen2" class="primary">Open file…</button><button id="btnDemo2">Try a demo (door slam + whale donor)</button></div>
+    <div class="muted">Everything runs locally in this page. Nothing is uploaded.</div>
+  </div>
+  <div id="banners"></div>
+  <div id="busy"><div id="busyMsg">Working…</div><div class="bar"><div id="busyBar"></div></div><button id="busyCancel" hidden>Cancel</button></div>
+</main>
+
+<aside id="panel">
+  <section id="secTool"><h3 id="toolTitle">Tool</h3><div id="toolOpts"></div></section>
+  <section>
+    <h3>Layers <span class="grow"></span>
+      <select id="selAddLayer" title="Add a paint layer (max 8 layers)">
+        <option value="">+ Layer</option><option value="add">Add</option><option value="multiply">Multiply (EQ)</option>
+        <option value="max">Max</option><option value="mask">Mask (gates layer below)</option>
+      </select>
+    </h3>
+    <div id="layers"></div>
+    <div class="hint" id="layerHint"></div>
+  </section>
+  <section>
+    <h3>Selection</h3>
+    <div class="btns">
+      <button id="btnSelDel" title="Erase inside selection on the active layer (Del)">Delete</button>
+      <button id="btnSelKeep" title="Erase everything outside the selection on the active layer (Shift+Del)">Keep only</button>
+      <button id="btnSelInv" title="Invert selection (Ctrl+I)">Invert</button>
+      <button id="btnSelNone" title="Deselect (Esc)">Deselect</button>
+    </div>
+    <div class="hint" id="selInfo">No selection. Draw one with the Lasso (L); brushes then only affect the inside.</div>
+  </section>
+  <section>
+    <h3>View</h3>
+    <div class="row"><label title="Display floor relative to the specimen peak">Floor</label><input type="range" id="rngFloor" min="-120" max="-40" step="1" value="-90" title="Display floor (dB below peak)"><span class="val mono" id="valFloor">-90 dB</span></div>
+    <div class="row wide"><label>Show</label><label title="Show the active layer instead of the composite (V). Gain layers appear in grey, 0 dB = mid grey."><input type="checkbox" id="chkViewLayer"> active layer only <kbd>V</kbd></label></div>
+    <div class="btns"><button id="btnFit" title="Fit the whole specimen (0)">Fit <kbd>0</kbd></button></div>
+    <div class="hint">Wheel: zoom time · Shift+wheel: zoom frequency · Middle-drag or Space+drag: pan</div>
+  </section>
+  <section>
+    <h3>Analysis (STFT)</h3>
+    <div class="row wide"><label>Preset</label>
+      <select id="selPreset" title="Changing the preset re-analyses the files. Undoable while it fits the undo budget.">
+        <option value="default">Default 2048 / 512</option>
+        <option value="transient">Transient 1024 / 256</option>
+        <option value="tonal">Tonal 4096 / 1024</option>
+      </select></div>
+    <div class="hint">Changing the preset re-analyses and resets paint layers (undoable).</div>
+  </section>
+  <section>
+    <h3>Export</h3>
+    <div class="row wide"><label>Format</label><select id="selFmt" title="WAV sample format"><option value="pcm24">24-bit PCM</option><option value="float32">32-bit float</option></select></div>
+    <div class="row wide"><label>Range</label><select id="selRange" title="Export the full file or the selection's time span"><option value="full">Full file</option><option value="sel">Selection / loop span</option></select></div>
+    <div class="row wide"><label title="Griffin-Lim phase refinement for synthesised regions">Griffin-Lim</label><select id="selGL" title="Refine synthesised phase on export. Slower; off by default."><option value="0">Off</option><option value="8">8 iterations</option><option value="16">16 iterations</option><option value="32">32 iterations</option></select></div>
+  </section>
+</aside>
+
+<footer>
+  <button id="btnPlay" title="Play / stop all (Space)" disabled>▶ Play</button>
+  <button id="btnLoop" title="Loop the selection's time span, or the visible range (Shift+Space)" disabled>⟲ Loop sel</button>
+  <button id="btnScrub" title="Scrub: a short loop follows the cursor while hovering (Q). It always plays while painting.">Scrub <kbd>Q</kbd></button>
+  <label class="ro" title="Length of the loop under the cursor">loop <input type="range" id="rngLoopLen" min="100" max="2000" step="10" value="400"> <b id="valLoopLen">400 ms</b></label>
+  <label class="ro" title="Master volume">vol <input type="range" id="rngVol" min="-40" max="6" step="1" value="-6"> <b id="valVol">-6 dB</b></label>
+  <span class="grow"></span>
+  <span class="ro" id="roPos">t <b>0.000 s</b> f <b>— Hz</b> <b>— dB</b></span>
+  <span class="ro" id="roInfo"></span>
+</footer>
+
+<script type="text/plain" id="worker-src">
+// ==== DSP WORKER ====
+'use strict';
+let N = 2048, H = 512, K = 1025, F = 0, LEN = 0;
+const SR = 48000;
+let win = null, fft = null, re = null, im = null, re2 = null, im2 = null;
+let specPhase = null, specMag0 = null;
+let donor = null;              // {Fd, magD, phaseC}
+let comp = null, src = null, outPhase = null, pvValid = 0;
+let cancelFlag = false;
+let lifter = 30;
+
+function makeFFT(n){
+  const levels = Math.round(Math.log2(n));
+  const rev = new Uint32Array(n);
+  for (let i = 0; i < n; i++){ let r = 0, x = i; for (let j = 0; j < levels; j++){ r = (r << 1) | (x & 1); x >>= 1; } rev[i] = r; }
+  const c = new Float64Array(n / 2), s = new Float64Array(n / 2);
+  for (let i = 0; i < n / 2; i++){ c[i] = Math.cos(2 * Math.PI * i / n); s[i] = Math.sin(2 * Math.PI * i / n); }
+  function tr(R, I, inv){
+    for (let i = 0; i < n; i++){ const j = rev[i]; if (j > i){ let t = R[i]; R[i] = R[j]; R[j] = t; t = I[i]; I[i] = I[j]; I[j] = t; } }
+    for (let size = 2; size <= n; size <<= 1){
+      const half = size >> 1, step = n / size;
+      for (let i = 0; i < n; i += size){
+        for (let j = 0, k = 0; j < half; j++, k += step){
+          const wr = c[k], wi = inv ? s[k] : -s[k];
+          const a = i + j, b = a + half;
+          const tr_ = R[b] * wr - I[b] * wi, ti = R[b] * wi + I[b] * wr;
+          R[b] = R[a] - tr_; I[b] = I[a] - ti; R[a] += tr_; I[a] += ti;
+        }
+      }
+    }
+    if (inv){ const g = 1 / n; for (let i = 0; i < n; i++){ R[i] *= g; I[i] *= g; } }
+  }
+  return { fwd: (R, I) => tr(R, I, false), inv: (R, I) => tr(R, I, true) };
+}
+
+function setup(n, h){
+  N = n; H = h; K = n / 2 + 1;
+  win = new Float64Array(N);
+  for (let i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / N); // periodic Hann
+  fft = makeFFT(N);
+  re = new Float64Array(N); im = new Float64Array(N); re2 = new Float64Array(N); im2 = new Float64Array(N);
+}
+
+// Zero-phase framing: frame f is centred on sample f*H; the window centre is rotated to index 0.
+function stft(x){
+  const L = x.length, Fn = Math.ceil(L / H) + 1, half = N / 2;
+  const mag = new Float32Array(Fn * K), ph = new Float32Array(Fn * K);
+  for (let f = 0; f < Fn; f++){
+    const start = f * H - half;
+    for (let n = 0; n < N; n++){
+      const idx = start + n;
+      const v = (idx >= 0 && idx < L) ? x[idx] : 0;
+      re[(n + half) % N] = v * win[n]; im[(n + half) % N] = 0;
+    }
+    fft.fwd(re, im);
+    const o = f * K;
+    for (let k = 0; k < K; k++){ mag[o + k] = Math.hypot(re[k], im[k]); ph[o + k] = Math.atan2(im[k], re[k]); }
+  }
+  return { F: Fn, mag, ph };
+}
+
+function toDB(mag){
+  const db = new Float32Array(mag.length);
+  for (let i = 0; i < mag.length; i++) db[i] = 20 * Math.log10(mag[i] + 1e-12);
+  return db;
+}
+
+function wrap(p){ return p - 2 * Math.PI * Math.round(p / (2 * Math.PI)); }
+
+// Phase for one output frame. src: 0 = specimen phase, 1 = donor phase, 2 = synthesised (phase vocoder,
+// identity phase locking, zero-phase convention so locked bins share the peak's phase).
+const peaks = new Int32Array(8192), peakPh = new Float64Array(8192);
+function pvRow(t){
+  const o = t * K, p = (t - 1) * K;
+  let any = false;
+  for (let k = 0; k < K; k++){
+    const s = src[o + k];
+    if (s === 0) outPhase[o + k] = specPhase[o + k];
+    else if (s === 1) outPhase[o + k] = donor ? donor.phaseC[o + k] : specPhase[o + k];
+    else any = true;
+  }
+  if (!any) return;
+  let mx = 0;
+  for (let k = 0; k < K; k++) if (comp[o + k] > mx) mx = comp[o + k];
+  const thr = Math.max(mx * 1e-4, 1e-9);
+  let np = 0;
+  for (let k = 1; k < K - 1 && np < peaks.length; k++){
+    const m = comp[o + k];
+    if (m > thr && m > comp[o + k - 1] && m >= comp[o + k + 1]) peaks[np++] = k;
+  }
+  if (np === 0){
+    for (let k = 0; k < K; k++) if (src[o + k] === 2)
+      outPhase[o + k] = wrap((t > 0 ? outPhase[p + k] : 0) + 2 * Math.PI * k * H / N);
+    return;
+  }
+  for (let i = 0; i < np; i++){
+    const k = peaks[i];
+    if (src[o + k] === 2){
+      // Frequency estimate: power centroid over the peak's lobe (up to +-3 bins, stopping at troughs).
+      // Unlike a log-parabolic fit it stays unbiased for stretched (pitch-shifted, interpolated) peaks.
+      let lo = k, hi = k;
+      while (lo > Math.max(1, k - 3) && comp[o + lo - 1] < comp[o + lo]) lo--;
+      while (hi < Math.min(K - 2, k + 3) && comp[o + hi + 1] < comp[o + hi]) hi++;
+      let sw = 0, sk = 0;
+      for (let j = lo; j <= hi; j++){ const q = comp[o + j] * comp[o + j]; sw += q; sk += q * j; }
+      const w = 2 * Math.PI * (sw > 0 ? sk / sw : k) / N;
+      peakPh[i] = wrap((t > 0 ? outPhase[p + k] : 0) + w * H);
+      outPhase[o + k] = peakPh[i];
+    } else peakPh[i] = outPhase[o + k];
+  }
+  // regions of influence: boundary at the magnitude trough between neighbouring peaks
+  let pi = 0, bound = K;
+  const nextBound = (i) => {
+    if (i >= np - 1) return K;
+    let mi = peaks[i], mv = Infinity;
+    for (let k = peaks[i]; k <= peaks[i + 1]; k++){ const v = comp[o + k]; if (v < mv){ mv = v; mi = k; } }
+    return mi;
+  };
+  bound = nextBound(0);
+  for (let k = 0; k < K; k++){
+    while (k > bound && pi < np - 1){ pi++; bound = nextBound(pi); }
+    if (src[o + k] === 2) outPhase[o + k] = peakPh[pi];
+  }
+}
+
+function ensurePV(fb){
+  for (let t = pvValid; t <= fb; t++) pvRow(t);
+  if (fb + 1 > pvValid) pvValid = fb + 1;
+}
+
+// Overlap-add resynthesis of samples [s0, s1). Slices of the full render are bit-identical to it.
+function render(s0, s1){
+  const n = s1 - s0, half = N / 2;
+  const out = new Float64Array(n), ws = new Float64Array(n);
+  const fa = Math.max(0, Math.floor((s0 - half) / H)), fb = Math.min(F - 1, Math.ceil((s1 + half) / H));
+  if (fb >= 0) ensurePV(fb);
+  for (let f = fa; f <= fb; f++){
+    const start = f * H - half;
+    if (start >= s1 || start + N <= s0) continue;
+    const o = f * K;
+    let energy = 0;
+    for (let k = 0; k < K; k++){
+      const m = comp[o + k], ph = outPhase[o + k];
+      re[k] = m * Math.cos(ph); im[k] = m * Math.sin(ph); energy += m;
+    }
+    if (energy === 0){
+      for (let i = 0; i < N; i++){ const idx = start + i - s0; if (idx >= 0 && idx < n) ws[idx] += win[i] * win[i]; }
+      continue;
+    }
+    im[0] = 0; im[K - 1] = 0;
+    for (let k = 1; k < K - 1; k++){ re[N - k] = re[k]; im[N - k] = -im[k]; }
+    fft.inv(re, im);
+    for (let i = 0; i < N; i++){
+      const idx = start + i - s0;
+      if (idx < 0 || idx >= n) continue;
+      const w = win[i];
+      out[idx] += re[(i + half) % N] * w; ws[idx] += w * w;
+    }
+  }
+  const res = new Float32Array(n);
+  for (let i = 0; i < n; i++){
+    const a = s0 + i;
+    res[i] = (a >= 0 && a < LEN && ws[i] > 1e-6) ? out[i] / ws[i] : 0;
+  }
+  return res;
+}
+
+// Cepstrally smoothed envelope of one magnitude row (linear in, linear out).
+function envelopeRow(row, off, out, ooff, L, floorMag){
+  for (let k = 0; k < K; k++){ re2[k] = Math.log(Math.max(row[off + k], floorMag)); im2[k] = 0; }
+  for (let k = 1; k < K - 1; k++){ re2[N - k] = re2[k]; im2[N - k] = 0; }
+  fft.inv(re2, im2);
+  for (let q = L; q <= N - L; q++){ re2[q] = 0; im2[q] = 0; }
+  for (let q = 0; q < N; q++) im2[q] = 0;
+  fft.fwd(re2, im2);
+  for (let k = 0; k < K; k++) out[ooff + k] = Math.exp(re2[k]);
+}
+
+function graftFields(){
+  // Es: specimen envelope per frame. Wd: donor whitened fine structure (unit mean per frame, silent frames gated).
+  let mx = 0; for (let i = 0; i < specMag0.length; i++) if (specMag0[i] > mx) mx = specMag0[i];
+  const fl = Math.max(mx * 1e-5, 1e-12);
+  const Es = new Float32Array(F * K);
+  for (let f = 0; f < F; f++) envelopeRow(specMag0, f * K, Es, f * K, lifter, fl);
+  const Fd = donor.Fd, md = donor.magD;
+  let mxd = 0, emax = 0;
+  const en = new Float64Array(Fd);
+  for (let f = 0; f < Fd; f++){ let e = 0; for (let k = 0; k < K; k++){ const v = md[f * K + k]; e += v * v; if (v > mxd) mxd = v; } en[f] = e; if (e > emax) emax = e; }
+  const fld = Math.max(mxd * 1e-5, 1e-12);
+  const Wd = new Float32Array(Fd * K), env = new Float32Array(K);
+  for (let f = 0; f < Fd; f++){
+    if (en[f] < emax * 1e-6) continue; // gate: -60 dB below loudest donor frame -> silence
+    envelopeRow(md, f * K, env, 0, lifter, fld);
+    let sum = 0;
+    for (let k = 0; k < K; k++){ const v = md[f * K + k] / env[k]; Wd[f * K + k] = v; sum += v; }
+    const g = sum > 0 ? K / sum : 0;
+    for (let k = 0; k < K; k++) Wd[f * K + k] *= g;
+  }
+  return { Es, Wd, Fd };
+}
+
+function analyseFrame(y, ys0, f){
+  const half = N / 2, start = f * H - half;
+  for (let n = 0; n < N; n++){
+    const idx = start + n - ys0;
+    const v = (idx >= 0 && idx < y.length) ? y[idx] : 0;
+    re[(n + half) % N] = v * win[n]; im[(n + half) % N] = 0;
+  }
+  fft.fwd(re, im);
+}
+
+const sleep = () => new Promise(r => setTimeout(r, 0));
+
+async function exportRender(id, s0, s1, iters){
+  ensurePV(F - 1);
+  let glInfo = null;
+  if (iters > 0){
+    const flag = new Uint8Array(F);
+    for (let f = 0; f < F; f++){ const o = f * K; for (let k = 0; k < K; k++) if (src[o + k] === 2){ flag[f] = 1; break; } }
+    const ex = new Uint8Array(F);
+    for (let f = 0; f < F; f++) if (flag[f]) for (let d = -4; d <= 4; d++){ const g = f + d; if (g >= 0 && g < F) ex[g] = 1; }
+    const fs0 = Math.max(0, Math.floor((s0 - N / 2) / H)), fs1 = Math.min(F - 1, Math.ceil((s1 + N / 2) / H));
+    const spans = [];
+    for (let f = fs0; f <= fs1; f++){ if (ex[f]){ const a = f; while (f + 1 <= fs1 && ex[f + 1]) f++; spans.push([a, f]); } }
+    let total = 0; for (const [a, b] of spans) total += (b - a + 1) * iters;
+    let done = 0, last = performance.now();
+    const before = [], after = [];
+    for (const [a, b] of spans){
+      for (let it = 0; it < iters; it++){
+        const rs0 = a * H - N / 2, rs1 = b * H + N / 2;
+        const y = render(rs0, rs1);
+        let num = 0, den = 0;
+        for (let f = a; f <= b; f++){
+          analyseFrame(y, rs0, f);
+          const o = f * K;
+          for (let k = 0; k < K; k++){
+            if (src[o + k] !== 2) continue;
+            const m = comp[o + k], ph = outPhase[o + k];
+            const dr = re[k] - m * Math.cos(ph), di = im[k] - m * Math.sin(ph);
+            num += dr * dr + di * di; den += m * m;
+            outPhase[o + k] = Math.atan2(im[k], re[k]);
+          }
+          done++;
+          if (performance.now() - last > 60){
+            last = performance.now();
+            postMessage({ type: 'progress', id, frac: done / total });
+            await sleep();
+            if (cancelFlag){ cancelFlag = false; pvValid = 0; postMessage({ type: 'cancelled', id }); return; }
+          }
+        }
+        if (it === 0) before.push(den > 0 ? num / den : 0);
+        if (it === iters - 1) after.push(den > 0 ? num / den : 0);
+      }
+    }
+    glInfo = { spans: spans.length, before, after };
+  }
+  const out = render(s0, s1);
+  if (iters > 0) pvValid = 0; // live playback returns to the deterministic phase-vocoder phase
+  postMessage({ type: 'exported', id, data: out, glInfo }, [out.buffer]);
+}
+
+function inconsistency(f0, f1){
+  // ||STFT(ISTFT(X)) - X|| / ||X|| over frames [f0,f1] (test helper)
+  ensurePV(F - 1);
+  const rs0 = f0 * H - N / 2, rs1 = f1 * H + N / 2;
+  const y = render(rs0, rs1);
+  let num = 0, den = 0;
+  for (let f = f0; f <= f1; f++){
+    analyseFrame(y, rs0, f);
+    const o = f * K;
+    for (let k = 0; k < K; k++){
+      const m = comp[o + k], ph = outPhase[o + k];
+      const dr = re[k] - m * Math.cos(ph), di = im[k] - m * Math.sin(ph);
+      num += dr * dr + di * di; den += m * m;
+    }
+  }
+  return den > 0 ? Math.sqrt(num / den) : 0;
+}
+
+onmessage = async (e) => {
+  const d = e.data;
+  try {
+    switch (d.type){
+      case 'analyze': {
+        if (d.which === 'spec'){
+          setup(d.n, d.h);
+          LEN = d.samples.length;
+          const r = stft(d.samples);
+          F = r.F; specPhase = r.ph; specMag0 = r.mag.slice();
+          comp = r.mag.slice(); src = new Uint8Array(F * K); outPhase = new Float32Array(F * K); pvValid = 0;
+          donor = null;
+          const db = toDB(r.mag);
+          postMessage({ type: 'analyzed', id: d.id, F, K, mag: r.mag, db }, [r.mag.buffer, db.buffer]);
+        } else {
+          const r = stft(d.samples);
+          const Fd = Math.min(r.F, F);
+          const magC = new Float32Array(F * K), phaseC = new Float32Array(F * K);
+          magC.set(r.mag.subarray(0, Fd * K)); phaseC.set(r.ph.subarray(0, Fd * K));
+          donor = { Fd: r.F, magD: r.mag, phaseC };
+          if (d.lifter) lifter = d.lifter;
+          const g = graftFields();
+          postMessage({ type: 'donor', id: d.id, mag: magC, Es: g.Es, Wd: g.Wd, Fd: g.Fd }, [magC.buffer, g.Es.buffer, g.Wd.buffer]);
+        }
+        break;
+      }
+      case 'lifter': {
+        lifter = d.lifter;
+        if (!donor){ postMessage({ type: 'grafts', id: d.id, none: true }); break; }
+        const g = graftFields();
+        postMessage({ type: 'grafts', id: d.id, Es: g.Es, Wd: g.Wd, Fd: g.Fd }, [g.Es.buffer, g.Wd.buffer]);
+        break;
+      }
+      case 'patch': {
+        const { f0, f1, k0, k1, mag, s } = d, w = k1 - k0;
+        for (let f = f0; f < f1; f++){
+          const o = f * K + k0, r = (f - f0) * w;
+          for (let k = 0; k < w; k++){ comp[o + k] = mag[r + k]; src[o + k] = s[r + k]; }
+        }
+        if (f0 < pvValid) pvValid = f0;
+        break;
+      }
+      case 'setAll': {
+        comp = d.mag; src = d.s; pvValid = 0;
+        break;
+      }
+      case 'render': {
+        const t0 = performance.now();
+        const out = render(d.s0, d.s1);
+        postMessage({ type: 'rendered', id: d.id, data: out, ms: performance.now() - t0 }, [out.buffer]);
+        break;
+      }
+      case 'export': { cancelFlag = false; await exportRender(d.id, d.s0, d.s1, d.iters | 0); break; }
+      case 'cancel': cancelFlag = true; break;
+      case 'inconsistency': postMessage({ type: 'inconsistency', id: d.id, value: inconsistency(d.f0, d.f1) }); break;
+      case 'ping': postMessage({ type: 'pong', id: d.id }); break;
+    }
+  } catch (err){
+    postMessage({ type: 'error', id: d.id, error: String(err && err.stack || err) });
+  }
+};
+</script>
+
+<script>
+'use strict';
+// ==== CORE: constants, utilities ====
+const SR = 48000;
+const MAX_SECONDS = 60;
+const MAX_LAYERS = 8;
+const UNDO_BUDGET = 128 * 1024 * 1024;
+const TILE = 64;
+const PRESETS = { default: [2048, 512], transient: [1024, 256], tonal: [4096, 1024] };
+const NEUTRAL = { normal: 0, add: 0, max: 0, multiply: 1, mask: 1 };
+const ERASE_TO = { normal: 0, add: 0, max: 0, multiply: 1, mask: 0 };
+const CLAMP = { normal: [0, 1e4], add: [0, 1e4], max: [0, 1e4], multiply: [0, 4], mask: [0, 1] };
+const $ = (id) => document.getElementById(id);
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const dbToLin = (db) => Math.pow(10, db / 20);
+const fmtBytes = (b) => b > 1 << 20 ? (b / (1 << 20)).toFixed(0) + ' MB' : (b / 1024).toFixed(0) + ' KB';
+function mulberry32(a){ return function(){ a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+const stats = { dabMs: [], latency: [], renderMs: [], composeMs: [] };
+function pushStat(arr, v){ arr.push(v); if (arr.length > 500) arr.shift(); }
+
+// ==== UI helpers: banners, busy, confirm ====
+function banner(msg, kind = 'info', ms = 6000){
+  const el = document.createElement('div');
+  el.className = 'banner ' + (kind === 'info' ? '' : kind);
+  el.innerHTML = '<span></span><button title="Dismiss">×</button>';
+  el.firstChild.textContent = msg;
+  el.lastChild.onclick = () => el.remove();
+  $('banners').appendChild(el);
+  if (ms) setTimeout(() => el.remove(), ms);
+  return el;
+}
+const onceNotices = new Set();
+function noticeOnce(key, msg, kind = 'info', ms = 8000){ if (onceNotices.has(key)) return; onceNotices.add(key); banner(msg, kind, ms); }
+function busy(msg, frac, cancellable){
+  const b = $('busy');
+  if (msg === false){ b.classList.remove('show'); return; }
+  b.classList.add('show'); $('busyMsg').textContent = msg;
+  $('busyBar').style.width = (frac == null ? 0 : frac * 100) + '%';
+  $('busyCancel').hidden = !cancellable;
+}
+function ask(msg){ return S.autoConfirm ? true : window.confirm(msg); }
+
+// ==== WORKER BOOTSTRAP ====
+let worker = null;
+const pending = new Map();
+let msgId = 0;
+const progressHandlers = new Map();
+function startWorker(){
+  try {
+    const blob = new Blob([$('worker-src').textContent], { type: 'text/javascript' });
+    worker = new Worker(URL.createObjectURL(blob));
+  } catch (err){
+    banner('Could not start the DSP worker: ' + err.message + '. This browser cannot run Spectral Taxidermy.', 'err', 0);
+    throw err;
+  }
+  worker.onmessage = (e) => {
+    const d = e.data;
+    if (d.type === 'progress'){ const h = progressHandlers.get(d.id); if (h) h(d.frac); return; }
+    const p = pending.get(d.id);
+    if (!p) return;
+    pending.delete(d.id);
+    if (d.type === 'error') p.rej(new Error(d.error)); else p.res(d);
+  };
+  worker.onerror = (e) => banner('DSP worker error: ' + (e.message || 'unknown'), 'err', 0);
+}
+function call(msg, transfer){
+  return new Promise((res, rej) => { const id = ++msgId; msg.id = id; pending.set(id, { res, rej }); worker.postMessage(msg, transfer || []); });
+}
+function post(msg, transfer){ worker.postMessage(msg, transfer || []); }
+
+// ==== STATE ====
+const S = {
+  loaded: false, preset: 'default', N: 2048, H: 512, K: 1025, F: 0, len: 0,
+  specSamples: null, specName: '', origRate: SR,
+  donorSamples: null, donorName: '', Es: null, Wd: null, Fd: 0,
+  layers: [], active: 0, nextId: 1,
+  comp: null, src: null, disp: null, refDB: 0,
+  sel: null, selPoly: null, selInverted: false, selBox: null,
+  viewLayer: false, floorRel: -90,
+  dirty: false, autoConfirm: false, busy: false,
+  tool: 'gain',
+};
+
+function makeLayer(kind, blend, name){
+  const n = S.F * S.K;
+  const l = { id: S.nextId++, kind, blend, name, opacity: 1, mute: false, solo: false,
+    mag: new Float32Array(n), tag: new Uint8Array(n) };
+  if (NEUTRAL[blend]) l.mag.fill(NEUTRAL[blend]);
+  if (kind === 'paint') l.tag.fill(2);
+  if (kind === 'donor') l.tag.fill(1);
+  return l;
+}
+const activeLayer = () => S.layers[S.active];
+const layerById = (id) => S.layers.find(l => l.id === id);
+const layerBytes = (l) => l.mag.byteLength + l.tag.byteLength;
+
+// ==== COMPOSITE ====
+function audibleFlags(){
+  const anySolo = S.layers.some(l => l.solo);
+  return S.layers.map(l => !l.mute && (!anySolo || l.solo));
+}
+// Recompute composite magnitude, phase source and display values for frames [f0,f1) x bins [k0,k1).
+function compositeRect(f0, f1, k0, k1){
+  const t0 = performance.now();
+  const K = S.K, L = S.layers, n = L.length, aud = audibleFlags();
+  const comp = S.comp, src = S.src;
+  for (let li = 0; li < n; li++) L[li]._aud = aud[li];
+  for (let f = f0; f < f1; f++){
+    for (let k = k0, i = f * K + k0; k < k1; k++, i++){
+      let C = 0, best = -1, tag = 0;
+      for (let li = 0; li < n; li++){
+        const l = L[li];
+        if (!l._aud || l.blend === 'mask') continue;
+        let v = l.mag[i];
+        const m = L[li + 1];
+        if (m && m.blend === 'mask' && m._aud) v *= 1 + (m.mag[i] - 1) * m.opacity;
+        const o = l.opacity;
+        let c;
+        switch (l.blend){
+          case 'normal': c = o * v; C = C * (1 - o) + c; break;
+          case 'add': c = o * v; C += c; break;
+          case 'max': c = o * v; if (c > C) C = c; break;
+          case 'multiply': C *= 1 + (v - 1) * o; c = -1; break;
+        }
+        if (c > best){ best = c; tag = l.tag[i]; }
+      }
+      comp[i] = C; src[i] = tag;
+    }
+  }
+  updateDispRect(f0, f1, k0, k1);
+  pushStat(stats.composeMs, performance.now() - t0);
+}
+function updateDispRect(f0, f1, k0, k1){
+  const K = S.K, d = S.disp;
+  const srcArr = S.viewLayer ? activeLayer().mag : S.comp;
+  for (let f = f0; f < f1; f++)
+    for (let k = k0, i = f * K + k0; k < k1; k++, i++) d[i] = 20 * Math.log10(srcArr[i] + 1e-12);
+}
+// Push a rectangle to display + worker + player.
+function refreshRect(f0, f1, k0, k1){
+  f0 = clamp(f0, 0, S.F); f1 = clamp(f1, 0, S.F); k0 = clamp(k0, 0, S.K); k1 = clamp(k1, 0, S.K);
+  if (f1 <= f0 || k1 <= k0) return;
+  compositeRect(f0, f1, k0, k1);
+  const w = k1 - k0, mag = new Float32Array((f1 - f0) * w), s = new Uint8Array((f1 - f0) * w);
+  for (let f = f0; f < f1; f++){ mag.set(S.comp.subarray(f * S.K + k0, f * S.K + k1), (f - f0) * w); s.set(S.src.subarray(f * S.K + k0, f * S.K + k1), (f - f0) * w); }
+  post({ type: 'patch', f0, f1, k0, k1, mag, s }, [mag.buffer, s.buffer]);
+  Display.uploadRows(f0, f1);
+  Player.onEdit();
+}
+function refreshAll(){
+  compositeRect(0, S.F, 0, S.K);
+  const mag = S.comp.slice(), s = S.src.slice();
+  post({ type: 'setAll', mag, s }, [mag.buffer, s.buffer]);
+  Display.uploadRows(0, S.F);
+  Player.onEdit();
+  UI.layers();
+}
+function refreshDisplayOnly(){ updateDispRect(0, S.F, 0, S.K); Display.uploadRows(0, S.F); }
+
+// ==== HISTORY (tiled undo) ====
+const Hist = {
+  undo: [], redo: [], bytes: 0,
+  push(entry){
+    this.undo.push(entry); this.bytes += entry.bytes || 256;
+    for (const e of this.redo) this.bytes -= e.bytes || 256;
+    this.redo = [];
+    while (this.bytes > UNDO_BUDGET && this.undo.length > 1){
+      const old = this.undo.shift(); this.bytes -= old.bytes || 256;
+      noticeOnce('undoBudget', 'Undo history reached its 128 MB budget; the oldest steps were dropped.', 'warn');
+    }
+    S.dirty = true; UI.history();
+  },
+  clear(){ this.undo = []; this.redo = []; this.bytes = 0; UI.history(); },
+};
+function swapTiles(e){
+  const l = layerById(e.layerId); if (!l) return;
+  const K = S.K, F = S.F;
+  let f0 = Infinity, f1 = -1, k0 = Infinity, k1 = -1;
+  for (const t of e.tiles){
+    const fb = t.tf * TILE, kb = t.tk * TILE;
+    for (let r = 0; r < TILE && fb + r < F; r++){
+      const o = (fb + r) * K + kb, jo = r * TILE;
+      for (let c = 0; c < TILE && kb + c < K; c++){
+        const i = o + c, j = jo + c;
+        let v = l.mag[i]; l.mag[i] = t.mag[j]; t.mag[j] = v;
+        const g = l.tag[i]; l.tag[i] = t.tag[j]; t.tag[j] = g;
+      }
+    }
+    f0 = Math.min(f0, fb); f1 = Math.max(f1, fb + TILE); k0 = Math.min(k0, kb); k1 = Math.max(k1, kb + TILE);
+  }
+  if (f1 > f0) refreshRect(f0, f1, k0, k1);
+}
+async function applyEntry(e, dir){ // dir: 'undo' | 'redo'
+  switch (e.type){
+    case 'tiles': swapTiles(e); break;
+    case 'prop': { const l = layerById(e.layerId); if (l){ l[e.prop] = dir === 'undo' ? e.before : e.after; refreshAll(); } break; }
+    case 'add': case 'del': {
+      const adding = (e.type === 'add') === (dir === 'redo');
+      if (adding){ S.layers.splice(e.index, 0, e.layer); S.active = e.index; }
+      else { S.layers.splice(e.index, 1); S.active = Math.min(S.active, S.layers.length - 1); }
+      refreshAll(); break;
+    }
+    case 'move': {
+      const [from, to] = dir === 'redo' ? [e.from, e.to] : [e.to, e.from];
+      const [l] = S.layers.splice(from, 1); S.layers.splice(to, 0, l); S.active = to; refreshAll(); break;
+    }
+    case 'grid': await applyGrid(dir === 'undo' ? e.from : e.to, e, dir); break;
+  }
+}
+async function undo(){
+  if (S.busy || !Hist.undo.length) return;
+  const e = Hist.undo.pop(); await applyEntry(e, 'undo'); Hist.redo.push(e); UI.history();
+}
+async function redo(){
+  if (S.busy || !Hist.redo.length) return;
+  const e = Hist.redo.pop(); await applyEntry(e, 'redo'); Hist.undo.push(e); UI.history();
+}
+
+// Stroke: tile snapshots on first touch (the stroke-start base) plus per-cell max weight.
+class Stroke {
+  constructor(layer){
+    this.layer = layer; this.tiles = new Map(); this.TK = Math.ceil(S.K / TILE);
+    this.f0 = Infinity; this.f1 = -1; this.k0 = Infinity; this.k1 = -1;
+    this.lo = [Infinity, -1, Infinity, -1]; // pending dirty rect since last flush
+  }
+  tile(f, k){
+    const key = (f >> 6) * this.TK + (k >> 6);
+    let t = this.tiles.get(key);
+    if (!t){
+      const tf = f >> 6, tk = k >> 6, K = S.K, F = S.F, l = this.layer;
+      t = { tf, tk, mag: new Float32Array(TILE * TILE), tag: new Uint8Array(TILE * TILE), wmax: new Float32Array(TILE * TILE) };
+      for (let r = 0; r < TILE && tf * TILE + r < F; r++){
+        const o = (tf * TILE + r) * K + tk * TILE;
+        const n = Math.min(TILE, K - tk * TILE);
+        t.mag.set(l.mag.subarray(o, o + n), r * TILE); t.tag.set(l.tag.subarray(o, o + n), r * TILE);
+      }
+      this.tiles.set(key, t);
+    }
+    return t;
+  }
+  base(f, k){
+    const t = this.tiles.get((f >> 6) * this.TK + (k >> 6));
+    return t ? t.mag[((f & 63) << 6) | (k & 63)] : this.layer.mag[f * S.K + k];
+  }
+  // Max-weight write: v(base, w) is applied only when w exceeds the stroke's max weight for the cell.
+  write(f, k, w, fn, tag){
+    if (S.sel && !S.sel[f * S.K + k]) return;
+    const t = this.tile(f, k), j = ((f & 63) << 6) | (k & 63);
+    if (w <= t.wmax[j]) return;
+    t.wmax[j] = w;
+    const i = f * S.K + k, c = CLAMP[this.layer.blend];
+    this.layer.mag[i] = clamp(fn(t.mag[j], w, f, k), c[0], c[1]);
+    if (tag !== undefined) this.layer.tag[i] = tag;
+    this.mark(f, k);
+  }
+  // Direct write (smudge): not idempotent.
+  set(f, k, v, tag){
+    if (S.sel && !S.sel[f * S.K + k]) return;
+    this.tile(f, k);
+    const i = f * S.K + k, c = CLAMP[this.layer.blend];
+    this.layer.mag[i] = clamp(v, c[0], c[1]);
+    if (tag !== undefined) this.layer.tag[i] = tag;
+    this.mark(f, k);
+  }
+  mark(f, k){
+    const d = this.lo;
+    if (f < d[0]) d[0] = f; if (f > d[1]) d[1] = f; if (k < d[2]) d[2] = k; if (k > d[3]) d[3] = k;
+  }
+  flush(){
+    const d = this.lo;
+    if (d[1] >= 0){
+      refreshRect(d[0], d[1] + 1, d[2], d[3] + 1);
+      this.f0 = Math.min(this.f0, d[0]); this.f1 = Math.max(this.f1, d[1]);
+      this.lo = [Infinity, -1, Infinity, -1];
+    }
+  }
+  finish(label){
+    this.flush();
+    if (!this.tiles.size) return;
+    const tiles = [];
+    for (const t of this.tiles.values()) tiles.push({ tf: t.tf, tk: t.tk, mag: t.mag, tag: t.tag });
+    Hist.push({ type: 'tiles', label, layerId: this.layer.id, tiles, bytes: tiles.length * TILE * TILE * 5 });
+  }
+}
+
+// ==== VIEW MAPPING ====
+// Screen x (css px) <-> fractional frame; screen y <-> log2 frequency (top = high).
+const V = { f0: -0.5, f1: 1, lf0: 4, lf1: 14.5, W: 1, Hh: 1, LFMIN: 4, LFMAX: 14.5, edgeY: null };
+const delta = () => SR / S.N;
+const xToF = (x) => V.f0 + (x / V.W) * (V.f1 - V.f0);
+const fToX = (f) => (f - V.f0) / (V.f1 - V.f0) * V.W;
+const yToLf = (y) => V.lf1 - (y / V.Hh) * (V.lf1 - V.lf0);
+const lfToY = (lf) => (V.lf1 - lf) / (V.lf1 - V.lf0) * V.Hh;
+const yToHz = (y) => Math.pow(2, yToLf(y));
+const hzToY = (hz) => lfToY(Math.log2(Math.max(hz, 1e-6)));
+const yToBin = (y) => yToHz(y) / delta();
+const binToY = (k) => hzToY(Math.max(k, 1e-3) * delta());
+function viewLimits(){
+  V.LFMIN = Math.log2(delta() * 0.5) - 0.35;
+  V.LFMAX = Math.log2(SR / 2 + delta() / 2);
+}
+function fitView(){
+  viewLimits();
+  V.f0 = -0.5; V.f1 = Math.max(S.F, 2) - 0.5; V.lf0 = V.LFMIN; V.lf1 = V.LFMAX;
+  viewChanged();
+}
+function clampView(){
+  const span = clamp(V.f1 - V.f0, 8, Math.max(S.F, 8) * 1.2);
+  let c = (V.f0 + V.f1) / 2;
+  c = clamp(c, -0.5, S.F - 0.5);
+  V.f0 = c - span / 2; V.f1 = c + span / 2;
+  let ls = clamp(V.lf1 - V.lf0, 0.25, V.LFMAX - V.LFMIN);
+  let lc = clamp((V.lf0 + V.lf1) / 2, V.LFMIN + ls / 2, V.LFMAX - ls / 2);
+  V.lf0 = lc - ls / 2; V.lf1 = lc + ls / 2;
+}
+function viewChanged(){
+  clampView();
+  // y of each bin's lower edge (k - 0.5) * delta; edgeY[0] = +inf (DC row extends to the bottom)
+  const K = S.K || 1;
+  if (!V.edgeY || V.edgeY.length !== K + 1) V.edgeY = new Float64Array(K + 1);
+  V.edgeY[0] = Infinity;
+  for (let k = 1; k <= K; k++) V.edgeY[k] = hzToY((k - 0.5) * delta());
+  Display.dirty = true; Overlay.dirty = true;
+}
+
+// ==== RENDERER ====
+const MAGMA = (() => {
+  const c = [[-0.002136485053939582, -0.000749655052795221, -0.005386127855323933],[0.2516605407371642, 0.6775232436837668, 2.494026599312351],
+    [8.353717279216625, -3.577719514958484, 0.3144679030132573],[-27.66873308576866, 14.26473078096533, -13.64921318813922],
+    [52.17613981234068, -27.94360607168351, 12.94416944238394],[-50.76852536473588, 29.04658282127291, 4.23415299384598],
+    [18.65570506591883, -11.48977351997711, -5.601961508734096]];
+  const lut = new Uint8Array(256 * 4);
+  for (let i = 0; i < 256; i++){
+    const t = i / 255;
+    for (let ch = 0; ch < 3; ch++){
+      let v = c[6][ch]; for (let p = 5; p >= 0; p--) v = c[p][ch] + t * v;
+      lut[i * 4 + ch] = Math.round(clamp(v, 0, 1) * 255);
+    }
+    lut[i * 4 + 3] = 255;
+  }
+  return lut;
+})();
+
+const Display = {
+  gl: null, mode: 'none', tiles: [], TH: 2048, dirty: true, dpr: 1, ctx2d: null, img: null,
+  init(){
+    const cv = $('spec');
+    const noGL = /[?&]nogl\b/.test(location.search);
+    const gl = noGL ? null : cv.getContext('webgl2', { antialias: false, premultipliedAlpha: false, preserveDrawingBuffer: true });
+    if (gl){
+      try { this.initGL(gl); this.mode = 'gl'; return; } catch (err){ console.warn('WebGL2 init failed', err); }
+    }
+    this.mode = '2d';
+    this.ctx2d = cv.getContext('2d');
+    banner('WebGL2 is not available: using the Canvas2D display (reduced performance).', 'warn', 0);
+  },
+  initGL(gl){
+    this.gl = gl;
+    const vs = `#version 300 es
+in vec2 p; void main(){ gl_Position = vec4(p, 0.0, 1.0); }`;
+    const fs = `#version 300 es
+precision highp float;
+uniform sampler2D uTex; uniform sampler2D uLut;
+uniform vec2 uRes; uniform vec4 uView; uniform float uTile0, uRows, uRowMax, uK, uDelta, uFloor, uCeil, uGrey;
+out vec4 o;
+void main(){
+  vec2 fc = gl_FragCoord.xy;
+  float fr = uView.x + (fc.x / uRes.x) * (uView.y - uView.x);
+  float row = fr - uTile0;
+  if (row < -0.5 || row >= uRowMax) discard;
+  float lf = uView.z + (fc.y / uRes.y) * (uView.w - uView.z);
+  float bin = exp2(lf) / uDelta;
+  float db = texture(uTex, vec2((bin + 0.5) / uK, (row + 0.5) / uRows)).r;
+  float t = clamp((db - uFloor) / (uCeil - uFloor), 0.0, 1.0);
+  vec3 c = uGrey > 0.5 ? vec3(0.08 + 0.84 * t) : texture(uLut, vec2(t, 0.5)).rgb;
+  o = vec4(c, 1.0);
+}`;
+    const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
+    const prog = gl.createProgram();
+    gl.attachShader(prog, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, fs));
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+    this.prog = prog;
+    const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(prog, 'p');
+    this.vao = gl.createVertexArray(); gl.bindVertexArray(this.vao);
+    gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    this.lut = gl.createTexture(); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.lut);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, MAGMA);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    this.u = {};
+    for (const n of ['uTex', 'uLut', 'uRes', 'uView', 'uTile0', 'uRows', 'uRowMax', 'uK', 'uDelta', 'uFloor', 'uCeil', 'uGrey']) this.u[n] = gl.getUniformLocation(prog, n);
+    const maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+    this.TH = Math.min(2048, maxTex);
+    cv_lost(gl);
+  },
+  allocate(){
+    if (this.mode !== 'gl') return;
+    const gl = this.gl;
+    for (const t of this.tiles) gl.deleteTexture(t.tex);
+    this.tiles = [];
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    for (let f = 0; f < S.F; f += this.TH){
+      const rows = Math.min(this.TH, S.F - f);
+      const tex = gl.createTexture();
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, S.K, rows, 0, gl.RED, gl.FLOAT, S.disp.subarray(f * S.K, (f + rows) * S.K));
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      this.tiles.push({ f0: f, rows, tex });
+    }
+    this.dirty = true;
+  },
+  uploadRows(f0, f1){
+    this.dirty = true;
+    if (this.mode !== 'gl') return;
+    const gl = this.gl; gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.activeTexture(gl.TEXTURE0);
+    for (const t of this.tiles){
+      const a = Math.max(f0, t.f0), b = Math.min(f1, t.f0 + t.rows);
+      if (b <= a) continue;
+      gl.bindTexture(gl.TEXTURE_2D, t.tex);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, a - t.f0, S.K, b - a, gl.RED, gl.FLOAT, S.disp.subarray(a * S.K, b * S.K));
+    }
+  },
+  levels(){
+    const grey = S.viewLayer && ['multiply', 'mask'].includes(activeLayer().blend);
+    if (grey) return { floor: -36, ceil: 12, grey: 1 };
+    return { floor: S.refDB + S.floorRel, ceil: S.refDB, grey: 0 };
+  },
+  resize(){
+    const st = $('stage'), r = st.getBoundingClientRect();
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    V.W = Math.max(1, r.width); V.Hh = Math.max(1, r.height);
+    const sc = this.mode === 'gl' ? this.dpr : 1;
+    const cv = $('spec'); cv.width = Math.round(V.W * sc); cv.height = Math.round(V.Hh * sc);
+    const ov = $('overlay'); ov.width = Math.round(V.W * this.dpr); ov.height = Math.round(V.Hh * this.dpr);
+    this.img = null; viewChanged();
+  },
+  draw(){
+    if (!this.dirty) return;
+    this.dirty = false;
+    if (!S.loaded) { if (this.mode === 'gl'){ const gl = this.gl; gl.clearColor(0.043, 0.063, 0.059, 1); gl.clear(gl.COLOR_BUFFER_BIT); } else if (this.ctx2d){ this.ctx2d.fillStyle = '#0b100f'; this.ctx2d.fillRect(0, 0, 1e5, 1e5); } return; }
+    const lv = this.levels();
+    if (this.mode === 'gl'){
+      const gl = this.gl, cv = $('spec');
+      gl.viewport(0, 0, cv.width, cv.height);
+      gl.clearColor(0.043, 0.063, 0.059, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.useProgram(this.prog); gl.bindVertexArray(this.vao);
+      gl.uniform1i(this.u.uTex, 0); gl.uniform1i(this.u.uLut, 1);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.lut);
+      gl.uniform2f(this.u.uRes, cv.width, cv.height);
+      gl.uniform4f(this.u.uView, V.f0, V.f1, V.lf0, V.lf1);
+      gl.uniform1f(this.u.uK, S.K); gl.uniform1f(this.u.uDelta, delta());
+      gl.uniform1f(this.u.uFloor, lv.floor); gl.uniform1f(this.u.uCeil, lv.ceil); gl.uniform1f(this.u.uGrey, lv.grey);
+      gl.activeTexture(gl.TEXTURE0);
+      for (let i = 0; i < this.tiles.length; i++){
+        const t = this.tiles[i];
+        if (t.f0 + t.rows < V.f0 - 1 || t.f0 > V.f1 + 1) continue;
+        gl.bindTexture(gl.TEXTURE_2D, t.tex);
+        gl.uniform1f(this.u.uTile0, t.f0); gl.uniform1f(this.u.uRows, t.rows);
+        gl.uniform1f(this.u.uRowMax, i === this.tiles.length - 1 ? t.rows - 0.5 : t.rows - 0.5);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      }
+    } else {
+      const ctx = this.ctx2d, w = $('spec').width, h = $('spec').height;
+      if (!this.img || this.img.width !== w || this.img.height !== h) this.img = ctx.createImageData(w, h);
+      const px = this.img.data, K = S.K, d = S.disp;
+      const cols = new Int32Array(w), rows = new Int32Array(h);
+      for (let x = 0; x < w; x++){ const f = Math.round(xToF((x + 0.5) * V.W / w)); cols[x] = f >= 0 && f < S.F ? f : -1; }
+      for (let y = 0; y < h; y++){ rows[y] = clamp(Math.round(yToBin((y + 0.5) * V.Hh / h)), 0, K - 1); }
+      const sc = 255 / (lv.ceil - lv.floor);
+      for (let y = 0; y < h; y++){
+        const k = rows[y];
+        for (let x = 0, p = y * w * 4; x < w; x++, p += 4){
+          const f = cols[x];
+          if (f < 0){ px[p] = 11; px[p + 1] = 16; px[p + 2] = 15; px[p + 3] = 255; continue; }
+          const t = clamp(((d[f * K + k] - lv.floor) * sc) | 0, 0, 255);
+          if (lv.grey){ const g = 20 + t * 0.84; px[p] = px[p + 1] = px[p + 2] = g; }
+          else { px[p] = MAGMA[t * 4]; px[p + 1] = MAGMA[t * 4 + 1]; px[p + 2] = MAGMA[t * 4 + 2]; }
+          px[p + 3] = 255;
+        }
+      }
+      ctx.putImageData(this.img, 0, 0);
+    }
+  },
+};
+function cv_lost(gl){
+  $('spec').addEventListener('webglcontextlost', (e) => { e.preventDefault(); banner('The graphics context was lost. Reload the page to restore the display (audio edits are kept until reload).', 'err', 0); });
+}
+
+const Overlay = {
+  dirty: true, ctx: null, mouse: null, lasso: null,
+  init(){ this.ctx = $('overlay').getContext('2d'); },
+  draw(){
+    const ctx = this.ctx, dpr = Display.dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, V.W, V.Hh);
+    if (!S.loaded) return;
+    ctx.font = '11px ui-monospace, Menlo, Consolas, monospace';
+    // selection
+    if (S.selPoly){
+      ctx.save();
+      ctx.beginPath();
+      S.selPoly.forEach((p, i) => { const x = fToX(p[0]), y = lfToY(p[1]); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+      ctx.closePath();
+      if (S.selInverted){ ctx.fillStyle = 'rgba(58,168,146,0.06)'; ctx.fillRect(0, 0, V.W, V.Hh); ctx.fillStyle = 'rgba(11,16,15,0.35)'; ctx.fill(); }
+      else { ctx.fillStyle = 'rgba(58,168,146,0.08)'; ctx.fill(); }
+      ctx.lineWidth = 1; ctx.strokeStyle = '#000'; ctx.stroke();
+      ctx.setLineDash([5, 4]); ctx.lineDashOffset = -(performance.now() / 60) % 9; ctx.strokeStyle = '#fff'; ctx.stroke();
+      ctx.restore();
+    }
+    if (this.lasso && this.lasso.length > 1){
+      ctx.beginPath(); this.lasso.forEach((p, i) => { const x = fToX(p[0]), y = lfToY(p[1]); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+      ctx.strokeStyle = '#3aa892'; ctx.lineWidth = 1.5; ctx.stroke();
+    }
+    // scrub loop span / playhead
+    const pl = Player.view();
+    if (pl){
+      if (pl.loop){
+        const xa = fToX(pl.s0 / S.H), xb = fToX(pl.s1 / S.H);
+        ctx.fillStyle = 'rgba(58,168,146,0.10)'; ctx.fillRect(xa, 0, xb - xa, V.Hh);
+      }
+      const x = fToX(pl.pos / S.H);
+      ctx.fillStyle = '#e6ece9'; ctx.fillRect(Math.round(x), 0, 1, V.Hh);
+    }
+    // clone source
+    if (Tools.cloneSrc && S.tool === 'clone'){
+      const x = fToX(Tools.cloneSrc.f), y = lfToY(Tools.cloneSrc.lf);
+      ctx.strokeStyle = '#e0a040'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(x - 7, y); ctx.lineTo(x + 7, y); ctx.moveTo(x, y - 7); ctx.lineTo(x, y + 7); ctx.stroke();
+      if (Tools.cloneLive){ const cx = fToX(Tools.cloneLive.f), cy = lfToY(Tools.cloneLive.lf); ctx.beginPath(); ctx.arc(cx, cy, 4, 0, 7); ctx.stroke(); }
+    }
+    // freeze anchor
+    if (Tools.freezeT0 != null){ const x = fToX(Tools.freezeT0); ctx.strokeStyle = '#e0a040'; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, V.Hh); ctx.stroke(); ctx.setLineDash([]); }
+    this.rulers(ctx);
+    // brush cursor
+    const m = this.mouse;
+    if (m && m.inside){
+      const P = Tools.params();
+      if (['gain', 'eraser', 'smear', 'clone', 'graft', 'freeze'].includes(S.tool) && !(S.tool === 'freeze' && P.extent === 'full')){
+        const r = P.size / 2;
+        ctx.lineWidth = 1;
+        ctx.fillStyle = `rgba(230,236,233,${0.04 + 0.12 * P.opacity})`;
+        ctx.beginPath(); ctx.arc(m.x, m.y, r, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.lineWidth = 3; ctx.stroke();
+        ctx.strokeStyle = '#e6ece9'; ctx.lineWidth = 1; ctx.stroke();
+        const hard = P.tip === 'hard' ? 1 : P.hardness;
+        if (hard < 1 && hard > 0){ ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.arc(m.x, m.y, r * hard, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); }
+      } else {
+        ctx.strokeStyle = '#e6ece9'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(m.x - 8, m.y); ctx.lineTo(m.x + 8, m.y); ctx.moveTo(m.x, m.y - 8); ctx.lineTo(m.x, m.y + 8); ctx.stroke();
+        if (S.tool === 'freeze'){ ctx.beginPath(); ctx.moveTo(m.x, 0); ctx.lineTo(m.x, V.Hh); ctx.strokeStyle = 'rgba(230,236,233,0.3)'; ctx.stroke(); }
+      }
+    }
+  },
+  rulers(ctx){
+    // frequency ruler (left)
+    ctx.fillStyle = 'rgba(18,26,24,0.78)'; ctx.fillRect(0, 0, 44, V.Hh);
+    ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
+    const marks = [20, 30, 50, 100, 200, 300, 500, 1000, 2000, 3000, 5000, 10000, 20000];
+    const minor = [40, 60, 70, 80, 90, 150, 400, 600, 700, 800, 900, 1500, 4000, 6000, 7000, 8000, 9000, 15000];
+    ctx.fillStyle = '#5d6d68';
+    for (const hz of minor){ const y = hzToY(hz); if (y > 0 && y < V.Hh) ctx.fillRect(38, Math.round(y), 6, 1); }
+    let lastY = -100;
+    for (const hz of marks){
+      const y = hzToY(hz);
+      if (y < 6 || y > V.Hh - 6 || Math.abs(y - lastY) < 14) continue;
+      lastY = y;
+      ctx.fillStyle = '#8a9a95'; ctx.fillRect(34, Math.round(y), 10, 1);
+      ctx.fillStyle = '#e6ece9'; ctx.fillText(hz >= 1000 ? (hz / 1000) + 'k' : String(hz), 32, y);
+    }
+    // time ruler (bottom)
+    ctx.fillStyle = 'rgba(18,26,24,0.78)'; ctx.fillRect(44, V.Hh - 18, V.W - 44, 18);
+    const secPerPx = (V.f1 - V.f0) * S.H / SR / V.W;
+    const steps = [0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20];
+    const st = steps.find(s => s / secPerPx >= 70) || 30;
+    const t0 = Math.ceil(xToF(44) * S.H / SR / st) * st, t1 = xToF(V.W) * S.H / SR;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    for (let t = t0; t <= t1; t += st){
+      const x = fToX(t * SR / S.H);
+      ctx.fillStyle = '#8a9a95'; ctx.fillRect(Math.round(x), V.Hh - 18, 1, 6);
+      ctx.fillStyle = '#e6ece9'; ctx.fillText((st < 0.01 ? t.toFixed(3) : st < 0.1 ? t.toFixed(2) : st < 1 ? t.toFixed(1) : t.toFixed(0)) + 's', x + 3, V.Hh - 5);
+    }
+  },
+};
+
+// ==== TOOLS ====
+const TOOL_DEFS = [
+  { id: 'gain', name: 'Gain', glyph: '◐', key: 'B', tip: 'Gain brush: boost or cut magnitude, or draw tones (B)' },
+  { id: 'eraser', name: 'Erase', glyph: '⌫', key: 'E', tip: 'Eraser: remove energy (on a Mask layer: close the gate) (E)' },
+  { id: 'lasso', name: 'Lasso', glyph: '➰', key: 'L', tip: 'Lasso: freehand selection; brushes then affect only the inside (L)' },
+  { id: 'smear', name: 'Smear', glyph: '≋', key: 'S', tip: 'Smear: sustain along time, diffuse along frequency, or smudge (S)' },
+  { id: 'freeze', name: 'Freeze', glyph: '❄', key: 'F', tip: 'Freeze: press on an instant and drag to hold that frame over time (F)' },
+  { id: 'clone', name: 'Clone', glyph: '⎘', key: 'C', tip: 'Clone stamp: Alt+click sets the source; vertical offset can pitch-shift (C)' },
+  { id: 'graft', name: 'Graft', glyph: '⚘', key: 'G', tip: 'Graft: donor fine structure × specimen envelope inside the brush (G). Needs a donor.' },
+];
+const COMMON = ['size', 'hardness', 'opacity', 'tip'];
+const PARAM_DEFS = {
+  size: { label: 'Size', type: 'range', min: 2, max: 400, step: 1, v: 48, unit: 'px', tip: 'Brush diameter in screen pixels ([ and ])' },
+  hardness: { label: 'Hardness', type: 'range', min: 0, max: 1, step: 0.01, v: 0.5, tip: 'Edge hardness (inner ring on the cursor)' },
+  opacity: { label: 'Opacity', type: 'range', min: 0, max: 1, step: 0.01, v: 1, tip: 'Brush strength (cursor fill)' },
+  tip: { label: 'Tip', type: 'select', options: [['soft', 'Soft'], ['hard', 'Hard']], v: 'soft', tip: 'Soft uses the hardness falloff; hard is a sharp edge' },
+  gmode: { label: 'Mode', type: 'select', options: [['gain', 'Gain (boost/cut)'], ['draw', 'Draw (absolute level)']], v: 'gain', tip: 'Gain scales what is there; Draw paints an absolute level (use on empty layers)' },
+  gain: { label: 'Gain', type: 'range', min: -60, max: 24, step: 0.5, v: -12, unit: 'dB', tip: 'Gain per stroke. Hold Alt to invert the sign.' },
+  level: { label: 'Level', type: 'range', min: -100, max: 0, step: 1, v: -30, unit: 'dB', tip: 'Absolute level for Draw mode (dB re full scale bin)' },
+  smode: { label: 'Mode', type: 'select', options: [['sustain', 'Sustain / blur'], ['smudge', 'Smudge']], v: 'sustain', tip: 'Sustain holds energy forward in time (drones from hits); Smudge drags content along the stroke' },
+  axis: { label: 'Axis', type: 'select', options: [['time', 'Time (sustain)'], ['freq', 'Frequency (diffuse)'], ['both', 'Both']], v: 'time', tip: 'Direction of the smear' },
+  length: { label: 'Length', type: 'range', min: 0.05, max: 10, step: 0.05, v: 4, unit: 's', tip: 'How far back in time sustain reaches' },
+  decay: { label: 'Decay', type: 'range', min: 0, max: 60, step: 0.5, v: 1, unit: 'dB/s', tip: 'How quickly the held energy fades' },
+  diffuse: { label: 'Diffuse', type: 'range', min: 0, max: 16, step: 0.5, v: 3, unit: 'bins', tip: 'Frequency blur radius (σ in bins) for Frequency/Both' },
+  strength: { label: 'Strength', type: 'range', min: 0, max: 1, step: 0.01, v: 0.8, tip: 'Smudge strength' },
+  extent: { label: 'Extent', type: 'select', options: [['full', 'Full height'], ['band', 'Brush band']], v: 'full', tip: 'Freeze all frequencies, or only the band under the brush' },
+  fade: { label: 'Fade-in', type: 'range', min: 0, max: 64, step: 1, v: 4, unit: 'fr', tip: 'Frames of crossfade from the existing content' },
+  trim: { label: 'Trim', type: 'range', min: -24, max: 12, step: 0.5, v: 0, unit: 'dB', tip: 'Level of the frozen frame' },
+  aligned: { label: 'Aligned', type: 'check', v: true, tip: 'Keep the source offset fixed between strokes' },
+  pitch: { label: 'Pitch shift', type: 'check', v: true, tip: 'Vertical offset transposes (ratio) instead of shifting bins' },
+  csource: { label: 'Source', type: 'select', options: [['composite', 'Composite'], ['layer', 'Active layer']], v: 'composite', tip: 'What the clone stamp copies from' },
+  align: { label: 'Donor time', type: 'select', options: [['aligned', 'Aligned'], ['stretch', 'Stretch to fit'], ['loop', 'Loop under brush']], v: 'aligned', tip: 'How donor time maps onto the specimen' },
+  lifter: { label: 'Lifter', type: 'range', min: 8, max: 120, step: 1, v: 30, tip: 'Cepstral lifter order: lower = smoother specimen envelope' },
+};
+const TOOL_PARAMS = {
+  gain: [...COMMON, 'gmode', 'gain', 'level'],
+  eraser: [...COMMON],
+  lasso: [],
+  smear: [...COMMON, 'smode', 'axis', 'length', 'decay', 'diffuse', 'strength'],
+  freeze: ['extent', 'size', 'hardness', 'opacity', 'fade', 'trim'],
+  clone: [...COMMON, 'aligned', 'pitch', 'csource'],
+  graft: [...COMMON, 'align', 'lifter'],
+};
+const toolParams = {};
+for (const t of Object.keys(TOOL_PARAMS)){
+  toolParams[t] = {};
+  for (const p of TOOL_PARAMS[t]) toolParams[t][p] = PARAM_DEFS[p].v;
+}
+toolParams.freeze.size = 120;
+
+function falloff(d, hard){
+  if (d <= hard) return 1;
+  if (hard >= 1) return 0;
+  return 0.5 + 0.5 * Math.cos(Math.PI * (d - hard) / (1 - hard));
+}
+
+// Cells under a circular screen-space brush. Calls emit(f, k, w).
+function footprint(cx, cy, r, hard, emit){
+  const F = S.F, K = S.K, E = V.edgeY;
+  const fa = Math.max(0, Math.ceil(xToF(cx - r) - 0.5)), fb = Math.min(F - 1, Math.floor(xToF(cx + r) + 0.5));
+  const rr = r * r;
+  for (let f = fa; f <= fb; f++){
+    const xl = fToX(f - 0.5), xr = fToX(f + 0.5);
+    const dx = cx < xl ? xl - cx : cx > xr ? cx - xr : 0;
+    if (dx > r) continue;
+    const ry = Math.sqrt(rr - dx * dx);
+    const fTop = yToHz(cy - ry), fBot = yToHz(cy + ry), D = delta();
+    const kHi = Math.min(K - 1, Math.floor(fTop / D + 0.5)), kLo = Math.max(0, Math.ceil(fBot / D - 0.5));
+    for (let k = kLo; k <= kHi; k++){
+      const yBot = E[k], yTop = E[k + 1];
+      const dy = cy < yTop ? yTop - cy : cy > yBot ? cy - yBot : 0;
+      const dd = dx * dx + dy * dy;
+      if (dd > rr) continue;
+      const w = falloff(Math.sqrt(dd) / r, hard);
+      if (w > 0) emit(f, k, w);
+    }
+  }
+}
+
+// Cell buffer for tools that need the whole footprint before writing.
+const CB = { f: new Int32Array(1 << 16), k: new Int32Array(1 << 16), w: new Float32Array(1 << 16), n: 0,
+  push(f, k, w){ if (this.n >= this.f.length){ const g = (a, T) => { const b = new T(a.length * 2); b.set(a); return b; }; this.f = g(this.f, Int32Array); this.k = g(this.k, Int32Array); this.w = g(this.w, Float32Array); }
+    this.f[this.n] = f; this.k[this.n] = k; this.w[this.n] = w; this.n++; } };
+
+const Tools = {
+  stroke: null, last: null, cloneSrc: null, cloneOff: null, cloneLive: null, freezeT0: null, alt: false,
+  params(){ return toolParams[S.tool]; },
+  begin(x, y, ev){
+    const l = activeLayer();
+    this.alt = ev.altKey;
+    const P = this.params();
+    if (S.tool === 'graft' && !S.Wd){ banner('Load a donor first: graft needs a donor sound.', 'warn'); return false; }
+    if (S.tool === 'clone'){
+      if (ev.altKey){ this.cloneSrc = { f: xToF(x), lf: yToLf(y) }; this.cloneOff = null; Overlay.dirty = true; return false; }
+      if (!this.cloneSrc){ banner('Alt+click to set the clone source first.', 'warn'); return false; }
+    }
+    if (l.kind === 'specimen' && ['gain', 'eraser', 'smear', 'freeze', 'clone', 'graft'].includes(S.tool))
+      noticeOnce('specPaint', 'Painting directly on the specimen. Undo covers it; for non-destructive EQ add a Multiply layer.');
+    if (S.tool === 'gain' && P.gmode === 'gain' && l.kind === 'paint' && (l.blend === 'add' || l.blend === 'max'))
+      noticeOnce('emptyGain', 'This layer is empty, so Gain mode has nothing to scale. Switch the Gain brush to Draw mode to paint tones.', 'warn');
+    this.stroke = new Stroke(l);
+    this.stroke.startF = xToF(x);
+    if (S.tool === 'clone'){
+      // Offset fixed at stroke start in data units (frames, octaves, bins), so it does not depend on zoom.
+      if (!P.aligned || !this.cloneOff) this.cloneOff = { df: Math.round(xToF(x) - this.cloneSrc.f), doct: yToLf(y) - this.cloneSrc.lf,
+        dk: Math.round((Math.pow(2, yToLf(y)) - Math.pow(2, this.cloneSrc.lf)) / delta()) };
+      if (P.csource === 'composite' && (l.blend === 'multiply' || l.blend === 'mask')) P._src = 'layer'; else P._src = P.csource;
+      if (P._src === 'composite'){ if (!this.compSnap || this.compSnap.length !== S.comp.length) this.compSnap = new Float32Array(S.comp.length); this.compSnap.set(S.comp); }
+    }
+    if (S.tool === 'freeze'){
+      this.freezeT0 = clamp(Math.round(xToF(x)), 0, S.F - 1);
+      this.freezeY0 = y; this.freezeLo = this.freezeT0; this.freezeHi = this.freezeT0;
+      this.freezeCol = l.mag.slice(this.freezeT0 * S.K, (this.freezeT0 + 1) * S.K);
+    }
+    this.last = { x, y };
+    this.dab(x, y, null);
+    return true;
+  },
+  move(x, y){
+    if (!this.stroke) return;
+    const P = this.params();
+    if (S.tool === 'freeze'){ this.dab(x, y); this.last = { x, y }; return; }
+    const r = Math.max(1, P.size / 2), step = Math.max(1, 0.25 * r);
+    const dx = x - this.last.x, dy = y - this.last.y, dist = Math.hypot(dx, dy);
+    if (dist < step) return;
+    const n = Math.floor(dist / step);
+    let px = this.last.x, py = this.last.y;
+    for (let i = 1; i <= n; i++){
+      const nx = this.last.x + dx * i * step / dist, ny = this.last.y + dy * i * step / dist;
+      this.dab(nx, ny, { x: px, y: py });
+      px = nx; py = ny;
+    }
+    this.last = { x: px, y: py };
+  },
+  end(){
+    if (!this.stroke) return;
+    const names = { gain: 'Gain', eraser: 'Erase', smear: 'Smear', freeze: 'Freeze', clone: 'Clone', graft: 'Graft' };
+    this.stroke.finish(names[S.tool]);
+    this.stroke = null; this.freezeT0 = null; this.cloneLive = null; Overlay.dirty = true;
+  },
+  dab(x, y, prev){
+    const t0 = performance.now();
+    const st = this.stroke, l = st.layer, P = this.params(), K = S.K;
+    const r = Math.max(1, P.size / 2), hard = P.tip === 'hard' ? 1 : P.hardness, o = P.opacity;
+    const tool = S.tool;
+    if (tool === 'gain'){
+      if (P.gmode === 'draw'){
+        let A = dbToLin(P.level);
+        if (l.blend === 'multiply' || l.blend === 'mask') A = dbToLin(P.level + 30); // -30 dB level => 0 dB gain on gain layers
+        const tag = (l.blend === 'add' || l.blend === 'max' || l.blend === 'normal') ? 2 : undefined;
+        footprint(x, y, r, hard, (f, k, w) => st.write(f, k, w, (b, ww) => b + (A - b) * o * ww, tag));
+      } else {
+        const g = (this.alt ? -P.gain : P.gain) * o;
+        footprint(x, y, r, hard, (f, k, w) => st.write(f, k, w, (b, ww) => b * Math.pow(10, g * ww / 20)));
+      }
+    } else if (tool === 'eraser'){
+      const nv = ERASE_TO[l.blend];
+      footprint(x, y, r, hard, (f, k, w) => st.write(f, k, w, (b, ww) => b + (nv - b) * o * ww));
+    } else if (tool === 'smear'){
+      this.smearDab(st, x, y, prev, r, hard, o, P);
+    } else if (tool === 'freeze'){
+      this.freezeDab(st, x, P);
+    } else if (tool === 'clone'){
+      this.cloneDab(st, x, y, r, hard, o, P);
+    } else if (tool === 'graft'){
+      const Es = S.Es, Wd = S.Wd, Fd = S.Fd, F = S.F, s0 = Math.round(st.startF);
+      const tag = P.align === 'aligned' ? 1 : 2;
+      footprint(x, y, r, hard, (f, k, w) => {
+        let m;
+        if (P.align === 'aligned') m = f;
+        else if (P.align === 'stretch') m = Math.min(Fd - 1, Math.floor(f * Fd / F));
+        else m = (((f - s0) % Fd) + Fd) % Fd;
+        const tgt = m < Fd ? Es[f * K + k] * Wd[m * K + k] : 0;
+        st.write(f, k, w, (b, ww) => b + (tgt - b) * o * ww, tag);
+      });
+    }
+    st.flush();
+    pushStat(stats.dabMs, performance.now() - t0);
+    Player.dabbed(xToF(x));
+  },
+  smearDab(st, x, y, prev, r, hard, o, P){
+    const K = S.K;
+    CB.n = 0;
+    footprint(x, y, r, hard, (f, k, w) => CB.push(f, k, w));
+    if (!CB.n) return;
+    const tag = (st.layer.blend === 'multiply' || st.layer.blend === 'mask') ? undefined : 2;
+    if (P.smode === 'smudge'){
+      if (!prev) return;
+      let ddx = x - prev.x, ddy = y - prev.y;
+      if (P.axis === 'time') ddy = 0; else if (P.axis === 'freq') ddx = 0;
+      const vals = new Float32Array(CB.n);
+      for (let i = 0; i < CB.n; i++){
+        const f = CB.f[i], k = CB.k[i];
+        const sf = Math.round(f - ddx * (V.f1 - V.f0) / V.W);
+        const ylow = binToY(k);
+        const sk = Math.round(yToBin(ylow - ddy));
+        const cur = st.layer.mag[f * K + k];
+        const sv = (sf >= 0 && sf < S.F && sk >= 0 && sk < K) ? st.layer.mag[sf * K + sk] : cur;
+        vals[i] = cur + (sv - cur) * P.strength * CB.w[i] * o;
+      }
+      for (let i = 0; i < CB.n; i++) st.set(CB.f[i], CB.k[i], vals[i], tag);
+      return;
+    }
+    // Sustain / blur: target computed from the stroke-start base over the footprint's bounding box.
+    let fa = Infinity, fb = -1, ka = Infinity, kb = -1;
+    for (let i = 0; i < CB.n; i++){ const f = CB.f[i], k = CB.k[i]; if (f < fa) fa = f; if (f > fb) fb = f; if (k < ka) ka = k; if (k > kb) kb = k; }
+    const sig = P.diffuse, useT = P.axis !== 'freq', useF = P.axis !== 'time' && sig > 0;
+    const mk = useF ? Math.ceil(sig * 3) : 0;
+    const k0 = Math.max(0, ka - mk), k1 = Math.min(K - 1, kb + mk), nk = k1 - k0 + 1, nf = fb - fa + 1;
+    let tab = new Float32Array(nf * nk);
+    if (useT){
+      const look = Math.round(P.length * SR / S.H);
+      const d = Math.pow(10, -P.decay / 20 * S.H / SR);
+      const fs = Math.max(0, fa - look);
+      for (let k = k0; k <= k1; k++){
+        let h = 0;
+        for (let f = fs; f <= fb; f++){
+          const b = st.base(f, k);
+          h = h * d; if (b > h) h = b;
+          if (f >= fa) tab[(f - fa) * nk + (k - k0)] = h;
+        }
+      }
+    } else {
+      for (let f = fa; f <= fb; f++) for (let k = k0; k <= k1; k++) tab[(f - fa) * nk + (k - k0)] = st.base(f, k);
+    }
+    if (useF){
+      const rad = mk, ker = new Float32Array(2 * rad + 1);
+      let s = 0; for (let i = -rad; i <= rad; i++){ ker[i + rad] = Math.exp(-0.5 * i * i / (sig * sig)); s += ker[i + rad]; }
+      for (let i = 0; i < ker.length; i++) ker[i] /= s;
+      const out = new Float32Array(nf * nk);
+      for (let f = 0; f < nf; f++){
+        const o2 = f * nk;
+        for (let k = 0; k < nk; k++){
+          let acc = 0, ws = 0;
+          for (let j = -rad; j <= rad; j++){ const kk = k + j; if (kk < 0 || kk >= nk) continue; acc += tab[o2 + kk] * ker[j + rad]; ws += ker[j + rad]; }
+          out[o2 + k] = ws > 0 ? acc / ws : 0;
+        }
+      }
+      tab = out;
+    }
+    for (let i = 0; i < CB.n; i++){
+      const f = CB.f[i], k = CB.k[i], tgt = tab[(f - fa) * nk + (k - k0)];
+      st.write(f, k, CB.w[i], (b, ww) => b + (tgt - b) * o * ww, tag);
+    }
+  },
+  freezeDab(st, x, P){
+    const K = S.K, t0 = this.freezeT0, t = clamp(Math.round(xToF(x)), 0, S.F - 1);
+    const lo = Math.min(t, this.freezeLo), hi = Math.max(t, this.freezeHi);
+    const col = this.freezeCol, trim = dbToLin(P.trim), o = P.opacity, fadeN = P.fade;
+    // vertical profile
+    const vw = new Float32Array(K);
+    if (P.extent === 'full') vw.fill(1);
+    else {
+      const r = Math.max(1, P.size / 2), hard = P.tip === 'hard' ? 1 : P.hardness, y0 = this.freezeY0, E = V.edgeY;
+      for (let k = 0; k < K; k++){ const yb = E[k], yt = E[k + 1]; const dy = y0 < yt ? yt - y0 : y0 > yb ? y0 - yb : 0; vw[k] = dy > r ? 0 : falloff(dy / r, hard); }
+    }
+    const tag = (st.layer.blend === 'multiply' || st.layer.blend === 'mask') ? undefined : 2;
+    const doFrame = (f) => {
+      const dist = Math.abs(f - t0); if (dist === 0) return;
+      const fw = fadeN > 0 ? Math.min(1, dist / fadeN) : 1;
+      for (let k = 0; k < K; k++){
+        const w = vw[k] * fw; if (w <= 0) continue;
+        const tgt = col[k] * trim;
+        st.write(f, k, w, (b, ww) => b + (tgt - b) * o * ww, tag);
+      }
+    };
+    for (let f = lo; f < this.freezeLo; f++) doFrame(f);
+    for (let f = this.freezeHi + 1; f <= hi; f++) doFrame(f);
+    this.freezeLo = lo; this.freezeHi = hi;
+  },
+  cloneDab(st, x, y, r, hard, o, P){
+    const K = S.K, F = S.F, off = this.cloneOff, D = delta();
+    const ratio = Math.pow(2, off.doct), dkc = off.dk;
+    const useComp = P._src === 'composite', snap = this.compSnap, blend = st.layer.blend;
+    const tag = (blend === 'multiply' || blend === 'mask') ? undefined : 2;
+    this.cloneLive = { f: xToF(x) - off.df, lf: yToLf(y) - off.doct };
+    const read = (sf, sk) => {
+      if (sk < 0 || sk > K - 1) return -1;
+      const k0 = Math.floor(sk), fr = sk - k0, k1 = Math.min(K - 1, k0 + 1);
+      if (useComp) return snap[sf * K + k0] * (1 - fr) + snap[sf * K + k1] * fr;
+      return st.base(sf, k0) * (1 - fr) + st.base(sf, k1) * fr;
+    };
+    footprint(x, y, r, hard, (f, k, w) => {
+      const sf = f - off.df; if (sf < 0 || sf >= F) return;
+      const sk = P.pitch ? k / ratio : k - dkc;
+      const sv = read(sf, sk); if (sv < 0) return;
+      if (useComp && (blend === 'add' || blend === 'normal')){
+        const dest = snap[f * K + k];
+        st.write(f, k, w, (b, ww) => Math.max(0, b + (sv - dest) * o * ww), tag);
+      } else st.write(f, k, w, (b, ww) => b + (sv - b) * o * ww, tag);
+    });
+  },
+};
+
+// ==== LASSO / SELECTION ====
+function buildSelection(poly){
+  const F = S.F, K = S.K, D = delta();
+  const sel = new Uint8Array(F * K);
+  let fmin = Infinity, fmax = -Infinity;
+  for (const p of poly){ fmin = Math.min(fmin, p[0]); fmax = Math.max(fmax, p[0]); }
+  const fa = Math.max(0, Math.ceil(fmin)), fb = Math.min(F - 1, Math.floor(fmax));
+  let count = 0;
+  for (let f = fa; f <= fb; f++){
+    const xs = [];
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++){
+      const [x1, y1] = poly[i], [x2, y2] = poly[j];
+      if ((x1 <= f && x2 > f) || (x2 <= f && x1 > f)) xs.push(y1 + (f - x1) / (x2 - x1) * (y2 - y1));
+    }
+    xs.sort((a, b) => a - b);
+    for (let i = 0; i + 1 < xs.length; i += 2){
+      const lfa = xs[i], lfb = xs[i + 1];
+      const ka = lfa <= V.LFMIN ? 0 : Math.ceil(Math.pow(2, lfa) / D), kb = Math.min(K - 1, Math.floor(Math.pow(2, lfb) / D));
+      for (let k = ka; k <= kb; k++){ sel[f * K + k] = 1; count++; }
+    }
+  }
+  return { sel, count, fa, fb };
+}
+function setSelection(poly){
+  if (!poly || poly.length < 3){ clearSelection(); return; }
+  const r = buildSelection(poly);
+  if (!r.count){ clearSelection(); return; }
+  S.sel = r.sel; S.selPoly = poly; S.selInverted = false; S.selBox = [r.fa, r.fb];
+  UI.selection(); Overlay.dirty = true;
+}
+function clearSelection(){ S.sel = null; S.selPoly = null; S.selInverted = false; S.selBox = null; UI.selection(); Overlay.dirty = true; }
+function invertSelection(){
+  if (!S.sel) return;
+  for (let i = 0; i < S.sel.length; i++) S.sel[i] ^= 1;
+  S.selInverted = !S.selInverted; UI.selection(); Overlay.dirty = true;
+}
+// Erase inside (keep=false) or outside (keep=true) the selection on the active layer, as one undo step.
+function selectionErase(keep){
+  if (!S.sel){ banner('Make a selection with the Lasso first.', 'warn'); return; }
+  const l = activeLayer(), st = new Stroke(l), sel = S.sel, K = S.K, nv = ERASE_TO[l.blend];
+  const saved = S.sel; S.sel = null; // Stroke.write would otherwise clip to the selection
+  for (let f = 0; f < S.F; f++){
+    const o = f * K;
+    for (let k = 0; k < K; k++){
+      if ((sel[o + k] === 1) === keep) continue;
+      if (l.mag[o + k] === nv) continue;
+      st.write(f, k, 1, () => nv);
+    }
+  }
+  S.sel = saved;
+  st.finish(keep ? 'Keep only' : 'Delete');
+}
+
+// ==== PLAYER (worker-rendered buffers, crossfaded swaps) ====
+const Player = {
+  ctx: null, master: null, cur: null, mode: null, // 'all' | 'sel' | 'scrub'
+  scrubOn: false, loopMs: 400, painting: false, cursorF: 0, lastScrubCenter: -1e9,
+  req: { inflight: false, pending: null }, editTimer: 0, startPos: 0, dabTime: 0,
+  ensure(){
+    if (this.ctx) return true;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC){ banner('Web Audio is not available: playback is disabled, editing and export still work.', 'warn', 0); return false; }
+    try { this.ctx = new AC({ sampleRate: SR }); } catch { this.ctx = new AC(); }
+    if (this.ctx.sampleRate !== SR) noticeOnce('sr', `Audio output runs at ${this.ctx.sampleRate} Hz; playback is resampled by the browser.`, 'info');
+    this.master = this.ctx.createGain(); this.master.connect(this.ctx.destination);
+    this.setVol(+$('rngVol').value);
+    return true;
+  },
+  setVol(db){ if (this.master) this.master.gain.value = db <= -40 ? 0 : dbToLin(db); },
+  resume(){ if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume(); },
+  // Current position (absolute sample) and loop span for the overlay.
+  view(){
+    const c = this.cur; if (!c || !this.ctx) return null;
+    let p = (this.ctx.currentTime - c.t0) * SR + c.off;
+    const L = c.s1 - c.s0;
+    if (c.loop) p = ((p % L) + L) % L; else if (p > L) return null;
+    return { pos: c.s0 + p, s0: c.s0, s1: c.s1, loop: c.loop };
+  },
+  posInCur(){ const v = this.view(); return v ? v.pos - this.cur.s0 : 0; },
+  start(samples, s0, loop, offSamples, fade){
+    const ctx = this.ctx; if (!ctx) return;
+    const buf = ctx.createBuffer(1, Math.max(1, samples.length), SR);
+    buf.copyToChannel(samples, 0);
+    const node = ctx.createBufferSource(); node.buffer = buf; node.loop = loop;
+    const g = ctx.createGain(); node.connect(g); g.connect(this.master);
+    const now = ctx.currentTime + 0.005, FADE = 0.02, n = 64;
+    const cin = new Float32Array(n), cout = new Float32Array(n);
+    for (let i = 0; i < n; i++){ cin[i] = Math.sin(Math.PI / 2 * i / (n - 1)); cout[i] = Math.cos(Math.PI / 2 * i / (n - 1)); }
+    if (fade){ g.gain.setValueAtTime(0, now); g.gain.setValueCurveAtTime(cin, now, FADE); } else g.gain.value = 1;
+    const off = clamp(offSamples / SR, 0, Math.max(0, buf.duration - 1e-4));
+    node.start(now, off);
+    const old = this.cur;
+    if (old){ try { old.g.gain.cancelScheduledValues(now); old.g.gain.setValueAtTime(old.g.gain.value, now); old.g.gain.setValueCurveAtTime(cout, now, FADE); old.node.stop(now + FADE + 0.01); } catch {} }
+    const cur = { node, g, s0, s1: s0 + samples.length, loop, t0: now, off: off * SR };
+    node.onended = () => { if (this.cur === cur){ this.cur = null; this.mode = null; UI.transport(); } };
+    this.cur = cur;
+  },
+  stop(){
+    const c = this.cur; this.cur = null; this.mode = null;
+    if (c && this.ctx){ const now = this.ctx.currentTime; try { c.g.gain.setTargetAtTime(0, now, 0.008); c.node.stop(now + 0.06); } catch {} }
+    UI.transport(); Overlay.dirty = true;
+  },
+  // Latest-wins render queue: one in flight, one pending.
+  request(job){
+    if (this.req.inflight){ this.req.pending = job; return; }
+    this.req.inflight = true;
+    const t0 = performance.now();
+    call({ type: 'render', s0: job.s0, s1: job.s1 }).then((d) => {
+      pushStat(stats.renderMs, performance.now() - t0);
+      job.done(d.data);
+    }).catch((e) => banner('Render failed: ' + e.message, 'err')).finally(() => {
+      this.req.inflight = false;
+      const p = this.req.pending; this.req.pending = null;
+      if (p) this.request(p);
+    });
+  },
+  playAll(){
+    if (!S.loaded || !this.ensure()) return;
+    this.resume();
+    if (this.mode === 'all'){ this.startPos = this.view() ? this.view().pos : 0; this.stop(); return; }
+    const from = this.startPos >= S.len - SR * 0.05 ? 0 : this.startPos;
+    this.mode = 'all'; UI.transport();
+    this.request({ s0: 0, s1: S.len, done: (d) => { if (this.mode === 'all') this.start(d, 0, false, from, !!this.cur); } });
+  },
+  selSpan(){
+    let a, b;
+    if (S.selBox){ a = S.selBox[0] * S.H; b = (S.selBox[1] + 1) * S.H; }
+    else { a = Math.max(0, xToF(44)) * S.H; b = Math.min(S.F - 1, xToF(V.W)) * S.H; }
+    a = clamp(Math.round(a), 0, S.len); b = clamp(Math.round(b), 0, S.len);
+    if (b - a < 2400) b = Math.min(S.len, a + 2400);
+    return [a, b];
+  },
+  loopSel(){
+    if (!S.loaded || !this.ensure()) return;
+    this.resume();
+    if (this.mode === 'sel'){ this.stop(); return; }
+    const [a, b] = this.selSpan();
+    this.mode = 'sel'; UI.transport();
+    this.request({ s0: a, s1: b, done: (d) => { if (this.mode === 'sel') this.start(d, a, true, 0, !!this.cur); } });
+  },
+  // Scrub loop of loopMs centred on frame f, with a baked 10 ms seam crossfade.
+  scrubAt(f, force){
+    if (!S.loaded || !this.ensure()) return;
+    if (this.mode === 'all' || this.mode === 'sel') return;
+    const L = Math.min(S.len, Math.round(this.loopMs / 1000 * SR)), fadeN = Math.min(480, L >> 2);
+    const center = f * S.H;
+    if (!force && Math.abs(center - this.lastScrubCenter) < L / 4 && this.mode === 'scrub') return;
+    this.lastScrubCenter = center;
+    const s0 = clamp(Math.round(center - L / 2), 0, Math.max(0, S.len - L));
+    const dabTime = this.dabTime;
+    this.mode = 'scrub';
+    this.request({ s0, s1: s0 + L + fadeN, done: (x) => {
+      if (this.mode !== 'scrub') return;
+      const out = new Float32Array(L);
+      out.set(x.subarray(0, L));
+      for (let i = 0; i < fadeN; i++){
+        const a = Math.sin(Math.PI / 2 * i / fadeN), b = Math.cos(Math.PI / 2 * i / fadeN);
+        out[i] = x[i] * a + (L + i < x.length ? x[L + i] : 0) * b;
+      }
+      const off = this.cur && this.cur.loop ? this.posInCur() % L : 0;
+      this.start(out, s0, true, off, true);
+      if (dabTime) pushStat(stats.latency, performance.now() - dabTime);
+      UI.transport();
+    } });
+  },
+  dabbed(f){
+    this.cursorF = f; this.dabTime = performance.now();
+    if (this.mode === 'all' || this.mode === 'sel') return;
+    this.resume();
+    this.scrubAt(f, true);
+  },
+  hover(f){
+    this.cursorF = f;
+    if (this.scrubOn && !Tools.stroke) { this.dabTime = 0; this.scrubAt(f, false); }
+  },
+  endPaint(){ if (this.mode === 'scrub' && !this.scrubOn) this.stop(); },
+  toggleScrub(){
+    this.scrubOn = !this.scrubOn;
+    if (this.scrubOn){ this.ensure(); this.resume(); }
+    else if (this.mode === 'scrub') this.stop();
+    UI.transport();
+  },
+  onEdit(){
+    if (this.mode !== 'all' && this.mode !== 'sel') return;
+    clearTimeout(this.editTimer);
+    this.editTimer = setTimeout(() => {
+      if (this.mode === 'all'){
+        this.request({ s0: 0, s1: S.len, done: (d) => { if (this.mode === 'all' && this.view()) this.start(d, 0, false, this.view().pos, true); } });
+      } else if (this.mode === 'sel' && this.cur){
+        const a = this.cur.s0, b = this.cur.s1;
+        this.request({ s0: a, s1: b, done: (d) => { if (this.mode === 'sel') this.start(d, a, true, this.posInCur(), true); } });
+      }
+    }, 150);
+  },
+};
+
+// ==== LOADING ====
+async function decodeFile(file){
+  const ab = await file.arrayBuffer();
+  const hdrRate = wavRate(ab); // decodeAudioData resamples to the context rate, so read the original from the header
+  const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  if (!OAC) throw new Error('This browser has no audio decoder');
+  const ctx = new OAC(1, 1, SR);
+  let buf;
+  try { buf = await ctx.decodeAudioData(ab); }
+  catch { throw new Error(`"${file.name}" could not be decoded. Try WAV, MP3, OGG, FLAC or M4A (depending on the browser).`); }
+  return { samples: mixMono(buf), origRate: hdrRate || buf.sampleRate, name: file.name, channels: buf.numberOfChannels };
+}
+function wavRate(ab){
+  if (ab.byteLength < 28) return 0;
+  const dv = new DataView(ab), tag = (o) => String.fromCharCode(dv.getUint8(o), dv.getUint8(o + 1), dv.getUint8(o + 2), dv.getUint8(o + 3));
+  if (tag(0) !== 'RIFF' || tag(8) !== 'WAVE') return 0;
+  for (let o = 12; o + 16 <= ab.byteLength;){ const id = tag(o), sz = dv.getUint32(o + 4, true); if (id === 'fmt ') return dv.getUint32(o + 12, true); o += 8 + sz + (sz & 1); }
+  return 0;
+}
+function mixMono(buf){
+  const n = buf.length, out = new Float32Array(n), ch = buf.numberOfChannels;
+  for (let c = 0; c < ch; c++){ const d = buf.getChannelData(c); for (let i = 0; i < n; i++) out[i] += d[i] / ch; }
+  return out;
+}
+function capLength(samples, what){
+  const max = MAX_SECONDS * SR;
+  if (samples.length > max){
+    banner(`${what} is ${(samples.length / SR).toFixed(1)} s long: truncated to the first ${MAX_SECONDS} s.`, 'warn', 10000);
+    return samples.slice(0, max);
+  }
+  return samples;
+}
+function newSpecimenState(){
+  S.layers = []; S.active = 0; S.sel = null; S.selPoly = null; S.selBox = null; S.selInverted = false;
+  Tools.cloneSrc = null; Tools.cloneOff = null;
+}
+async function analyzeSpecimen(){
+  const [n, h] = PRESETS[S.preset];
+  const r = await call({ type: 'analyze', which: 'spec', samples: S.specSamples, n, h });
+  S.N = n; S.H = h; S.K = r.K; S.F = r.F; S.len = S.specSamples.length;
+  S.comp = r.mag.slice(); S.src = new Uint8Array(S.F * S.K); S.disp = r.db;
+  let mx = -300; for (let i = 0; i < r.db.length; i++) if (r.db[i] > mx) mx = r.db[i];
+  S.refDB = mx;
+  return r.mag;
+}
+async function analyzeDonor(){
+  const r = await call({ type: 'analyze', which: 'donor', samples: S.donorSamples, lifter: toolParams.graft.lifter });
+  S.Es = r.Es; S.Wd = r.Wd; S.Fd = r.Fd;
+  return r.mag;
+}
+async function loadSpecimen(samples, name, origRate){
+  if (S.busy) return;
+  if (S.dirty && !ask('Replace the current specimen? Your edits and undo history will be lost.')) return;
+  Player.stop();
+  S.busy = true; busy('Analysing specimen…');
+  try {
+    S.specSamples = capLength(samples, name || 'The specimen'); S.specName = name || 'specimen'; S.origRate = origRate || SR;
+    S.donorSamples = null; S.Es = S.Wd = null; S.Fd = 0;
+    newSpecimenState();
+    const mag = await analyzeSpecimen();
+    const sp = makeLayer('specimen', 'normal', 'Specimen'); sp.mag = mag;
+    S.layers = [sp]; S.active = 0;
+    S.loaded = true;
+    Hist.clear(); S.dirty = false;
+    // The composite of a lone specimen is the specimen itself: the worker already holds it and sent its dB field,
+    // so skip the full recomposite (keeps the main thread responsive on 60 s files).
+    Display.allocate(); fitView(); UI.layers();
+    $('drop').style.display = 'none';
+    UI.enable(); UI.info();
+  } catch (err){ banner(String(err.message || err), 'err', 0); }
+  finally { S.busy = false; busy(false); }
+}
+async function loadDonor(samples, name){
+  if (!S.loaded || S.busy) return;
+  const existing = S.layers.findIndex(l => l.kind === 'donor');
+  if (existing >= 0 && !ask('Replace the current donor? Its layer is replaced and this cannot be undone.')) return;
+  if (existing < 0 && S.layers.length >= MAX_LAYERS){ banner(`At most ${MAX_LAYERS} layers.`, 'warn'); return; }
+  S.busy = true; busy('Analysing donor and graft fields…');
+  try {
+    S.donorSamples = capLength(samples, name || 'The donor'); S.donorName = name || 'donor';
+    const mag = await analyzeDonor();
+    if (existing >= 0){ const l = S.layers[existing]; l.mag = mag; l.name = 'Donor: ' + S.donorName; l.tag.fill(1); }
+    else {
+      const l = makeLayer('donor', 'add', 'Donor: ' + S.donorName); l.mag = mag; l.mute = true;
+      S.layers.push(l);
+      Hist.push({ type: 'add', layer: l, index: S.layers.length - 1, bytes: layerBytes(l) });
+    }
+    if (S.Fd < S.F) banner(`The donor is shorter than the specimen (${(S.donorSamples.length / SR).toFixed(1)} s): aligned graft is silent past its end; use Stretch or Loop.`, 'info', 9000);
+    refreshAll();
+    banner('Donor loaded as a muted layer. Use the Graft tool (G) to transplant it, or unmute it to mix.', 'info');
+    UI.enable();
+  } catch (err){ banner(String(err.message || err), 'err', 0); }
+  finally { S.busy = false; busy(false); }
+}
+async function recomputeGrafts(){
+  if (!S.donorSamples) return;
+  const r = await call({ type: 'lifter', lifter: toolParams.graft.lifter });
+  if (!r.none){ S.Es = r.Es; S.Wd = r.Wd; S.Fd = r.Fd; }
+}
+
+// Preset change: one undo entry holding the previous grid state, if it fits the budget.
+function gridState(){ return { preset: S.preset, layers: S.layers, active: S.active }; }
+async function changePreset(preset){
+  if (!S.loaded || preset === S.preset || S.busy) return;
+  const bytes = S.layers.reduce((a, l) => a + layerBytes(l), 0);
+  const fits = bytes + Hist.bytes < UNDO_BUDGET;
+  if (!fits && !ask('Re-analysing with a new STFT preset resets the layers. The current state is too large to keep for undo, so your edits will be lost. Continue?')){ UI.preset(); return; }
+  const from = gridState();
+  await applyGrid({ preset, layers: null }, null, 'do');
+  const entry = { type: 'grid', from, to: gridState(), bytes: fits ? bytes : 0 };
+  if (fits) Hist.push(entry); else { Hist.clear(); S.dirty = true; }
+}
+async function applyGrid(state, entry, dir){
+  S.busy = true; busy('Re-analysing…');
+  Player.stop();
+  try {
+    S.preset = state.preset;
+    const mag = await analyzeSpecimen();
+    let dmag = null;
+    if (S.donorSamples) dmag = await analyzeDonor();
+    if (state.layers){ S.layers = state.layers; S.active = state.active; }
+    else {
+      const old = S.layers;
+      S.layers = old.map((l) => {
+        const nl = makeLayer(l.kind, l.blend, l.name);
+        Object.assign(nl, { opacity: l.opacity, mute: l.mute, solo: l.solo });
+        if (l.kind === 'specimen') nl.mag = mag;
+        if (l.kind === 'donor' && dmag) nl.mag = dmag;
+        return nl;
+      });
+    }
+    S.sel = null; S.selPoly = null; S.selBox = null; Tools.cloneOff = null;
+    Display.allocate(); fitView(); refreshAll(); UI.preset(); UI.selection(); UI.info();
+  } finally { S.busy = false; busy(false); }
+}
+
+// ==== GENERATORS (built-in test specimens) ====
+function generate(kind, seconds){
+  const rnd = mulberry32(1234);
+  const d = seconds || { sine: 2, harmonic: 3, burst: 3, noise: 2, chirp: 3, pink: 4, slam: 2.5, glide: 5, vowel: 3 }[kind] || 2;
+  const n = Math.round(d * SR), x = new Float32Array(n);
+  const edge = (i) => Math.min(1, i / 480, (n - 1 - i) / 480);
+  switch (kind){
+    case 'sine': for (let i = 0; i < n; i++) x[i] = 0.5 * Math.sin(2 * Math.PI * 440 * i / SR) * edge(i); break;
+    case 'harmonic': for (let i = 0; i < n; i++){ const t = i / SR; let v = 0; for (let h = 1; h * 110 < 18000; h++) v += Math.sin(2 * Math.PI * 110 * h * t) / h; x[i] = 0.25 * v * Math.min(1, t / 0.02) * Math.exp(-t * 0.4) * edge(i); } break;
+    case 'burst': { const a = Math.round(0.5 * SR), L = Math.round(0.05 * SR);
+      for (let i = 0; i < L; i++){ const t = i / SR, w = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / L); let v = 0; for (let h = 1; h <= 20; h++) v += Math.sin(2 * Math.PI * 220 * h * t) / h; x[a + i] = 0.3 * v * w; } break; }
+    case 'noise': { const a = Math.round(0.5 * SR), L = Math.round(0.2 * SR); for (let i = 0; i < L; i++) x[a + i] = (rnd() * 2 - 1) * 0.5 * Math.min(1, i / 48, (L - i) / 48); break; }
+    case 'chirp': { const f0 = 100, f1 = 8000, T = d, kk = Math.log(f1 / f0);
+      for (let i = 0; i < n; i++){ const t = i / SR; x[i] = 0.4 * Math.sin(2 * Math.PI * f0 * T / kk * (Math.exp(kk * t / T) - 1)) * edge(i); } break; }
+    case 'pink': { let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+      for (let i = 0; i < n; i++){ const w = rnd() * 2 - 1;
+        b0 = 0.99886 * b0 + w * 0.0555179; b1 = 0.99332 * b1 + w * 0.0750759; b2 = 0.96900 * b2 + w * 0.1538520;
+        b3 = 0.86650 * b3 + w * 0.3104856; b4 = 0.55000 * b4 + w * 0.5329522; b5 = -0.7616 * b5 - w * 0.0168980;
+        x[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.08 * edge(i); b6 = w * 0.115926; } break; }
+    case 'slam': { const a = Math.round(0.25 * SR);
+      const modes = [[62, 0.9, 7], [148, 0.5, 11], [233, 0.35, 15], [410, 0.3, 22], [1170, 0.15, 35], [2650, 0.08, 50]];
+      let lp = 0;
+      for (let i = a; i < n; i++){ const t = (i - a) / SR; let v = 0;
+        for (const [f, g, dmp] of modes) v += g * Math.sin(2 * Math.PI * f * t * (1 + 0.15 * Math.exp(-t * 40))) * Math.exp(-t * dmp);
+        lp += 0.35 * ((rnd() * 2 - 1) - lp);
+        v += lp * 1.4 * Math.exp(-t * 28) + (rnd() * 2 - 1) * 0.5 * Math.exp(-t * 180);
+        x[i] = 0.45 * v * Math.min(1, (i - a) / 24); } break; }
+    case 'glide': { let ph = 0;
+      for (let i = 0; i < n; i++){ const t = i / SR, u = t / d;
+        const f0 = 170 + 160 * Math.sin(Math.PI * u) - 60 * Math.sin(3 * Math.PI * u) * u;
+        ph += 2 * Math.PI * f0 / SR; let v = 0;
+        for (let h = 1; h <= 14; h++) v += Math.sin(h * ph + 0.3 * h) * Math.exp(-0.25 * h) * (1 + 0.6 * Math.sin(2 * Math.PI * h * 0.07 + u * 4));
+        x[i] = 0.22 * v * Math.pow(Math.sin(Math.PI * u), 0.6); } break; }
+    case 'vowel': { let ph = 0; const fa = [730, 1090, 2440], fi = [270, 2290, 3010], bw = [90, 110, 160];
+      for (let i = 0; i < n; i++){ const t = i / SR, u = clamp((t - 0.6) / 1.8, 0, 1);
+        const f0 = 120 * (1 + 0.01 * Math.sin(2 * Math.PI * 5 * t)); ph += 2 * Math.PI * f0 / SR;
+        let v = 0;
+        for (let h = 1; h * f0 < 6000; h++){ const fh = h * f0; let a = 0;
+          for (let j = 0; j < 3; j++){ const fc = fa[j] + (fi[j] - fa[j]) * u; a += 1 / (1 + Math.pow((fh - fc) / bw[j], 2)) * (j === 0 ? 1 : 0.6); }
+          v += a * Math.sin(h * ph); }
+        x[i] = 0.18 * v * edge(i) * Math.min(1, t / 0.05) * Math.min(1, (d - t) / 0.1); } break; }
+  }
+  return x;
+}
+
+// ==== EXPORT ====
+function encodeWav(samples, fmt){
+  const bps = fmt === 'float32' ? 4 : 3, dataLen = samples.length * bps;
+  const buf = new ArrayBuffer(44 + dataLen), dv = new DataView(buf);
+  const w4 = (o, s) => { for (let i = 0; i < 4; i++) dv.setUint8(o + i, s.charCodeAt(i)); };
+  w4(0, 'RIFF'); dv.setUint32(4, 36 + dataLen, true); w4(8, 'WAVE'); w4(12, 'fmt ');
+  dv.setUint32(16, 16, true); dv.setUint16(20, fmt === 'float32' ? 3 : 1, true); dv.setUint16(22, 1, true);
+  dv.setUint32(24, SR, true); dv.setUint32(28, SR * bps, true); dv.setUint16(32, bps, true); dv.setUint16(34, bps * 8, true);
+  w4(36, 'data'); dv.setUint32(40, dataLen, true);
+  let o = 44;
+  if (fmt === 'float32') for (let i = 0; i < samples.length; i++, o += 4) dv.setFloat32(o, samples[i], true);
+  else for (let i = 0; i < samples.length; i++, o += 3){
+    let v = Math.round(clamp(samples[i], -1, 1) * 8388607);
+    if (v < 0) v += 0x1000000;
+    dv.setUint8(o, v & 255); dv.setUint8(o + 1, (v >> 8) & 255); dv.setUint8(o + 2, (v >> 16) & 255);
+  }
+  return buf;
+}
+let exportId = 0;
+async function exportAudio(opts = {}){
+  if (!S.loaded || S.busy) return null;
+  const fmt = opts.fmt || $('selFmt').value, range = opts.range || $('selRange').value, iters = opts.gl != null ? opts.gl : +$('selGL').value;
+  const [s0, s1] = range === 'sel' ? Player.selSpan() : [0, S.len];
+  S.busy = true; busy(iters ? 'Rendering with Griffin-Lim…' : 'Rendering…', 0, iters > 0);
+  try {
+    const id = ++msgId; exportId = id;
+    progressHandlers.set(id, (fr) => busy(`Griffin-Lim ${iters} iterations… ${(fr * 100).toFixed(0)}%`, fr, true));
+    const d = await new Promise((res, rej) => { pending.set(id, { res, rej }); worker.postMessage({ type: 'export', id, s0, s1, iters }); });
+    progressHandlers.delete(id);
+    if (d.type === 'cancelled'){ banner('Export cancelled.', 'info'); return null; }
+    let out = d.data, peak = 0;
+    for (let i = 0; i < out.length; i++) peak = Math.max(peak, Math.abs(out[i]));
+    if (peak > 1 && fmt === 'pcm24' && (opts.normalize || (!opts.noPrompt && ask(`The render peaks at ${(20 * Math.log10(peak)).toFixed(1)} dBFS and would clip. Normalise to -1 dBFS?`)))){
+      const g = dbToLin(-1) / peak; for (let i = 0; i < out.length; i++) out[i] *= g;
+    }
+    const wav = encodeWav(out, fmt);
+    if (!opts.noDownload){
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([wav], { type: 'audio/wav' }));
+      a.download = (S.specName || 'specimen').replace(/\.[^.]+$/, '') + '-taxidermy.wav';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      S.dirty = false;
+    }
+    return { wav, samples: out, glInfo: d.glInfo };
+  } catch (err){ banner('Export failed: ' + err.message, 'err', 0); return null; }
+  finally { S.busy = false; busy(false); }
+}
+
+// ==== UI ====
+const UI = {
+  tools(){
+    const nav = $('tools'); nav.innerHTML = '';
+    for (const t of TOOL_DEFS){
+      const b = document.createElement('button');
+      b.title = t.tip; b.dataset.tool = t.id;
+      b.innerHTML = `<span class="g">${t.glyph}</span>${t.name}<span class="k">${t.key}</span>`;
+      b.onclick = () => setTool(t.id);
+      nav.appendChild(b);
+    }
+    this.toolState();
+  },
+  toolState(){
+    for (const b of $('tools').querySelectorAll('button')) b.classList.toggle('on', b.dataset.tool === S.tool);
+    const def = TOOL_DEFS.find(t => t.id === S.tool);
+    $('toolTitle').textContent = def.name + ' tool';
+    const box = $('toolOpts'); box.innerHTML = '';
+    const P = toolParams[S.tool];
+    for (const key of TOOL_PARAMS[S.tool]){
+      const d = PARAM_DEFS[key];
+      const row = document.createElement('div'); row.className = 'row' + (d.type === 'range' ? '' : ' wide');
+      const lab = document.createElement('label'); lab.textContent = d.label; lab.title = d.tip; row.appendChild(lab);
+      if (d.type === 'range'){
+        const inp = document.createElement('input'); inp.type = 'range'; inp.min = d.min; inp.max = d.max; inp.step = d.step; inp.value = P[key]; inp.title = d.tip;
+        const val = document.createElement('span'); val.className = 'val mono';
+        const show = () => { const v = +P[key]; val.textContent = (Math.abs(v) < 10 && d.step < 1 ? v.toFixed(2) : v.toFixed(d.step < 1 ? 1 : 0)) + (d.unit ? ' ' + d.unit : ''); };
+        inp.oninput = () => { P[key] = +inp.value; show(); Overlay.dirty = true; if (key === 'lifter') debouncedLifter(); };
+        show(); row.appendChild(inp); row.appendChild(val); inp.id = 'p_' + key;
+      } else if (d.type === 'select'){
+        const sel = document.createElement('select'); sel.title = d.tip; sel.id = 'p_' + key;
+        for (const [v, t] of d.options){ const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); }
+        sel.value = P[key]; sel.onchange = () => { P[key] = sel.value; Overlay.dirty = true; };
+        row.appendChild(sel);
+      } else {
+        const l2 = document.createElement('label'); l2.title = d.tip;
+        const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = P[key]; cb.id = 'p_' + key;
+        cb.onchange = () => { P[key] = cb.checked; if (key === 'aligned') Tools.cloneOff = null; };
+        l2.appendChild(cb); l2.append(' on'); row.appendChild(l2);
+      }
+      box.appendChild(row);
+    }
+    const hint = document.createElement('div'); hint.className = 'hint';
+    hint.textContent = {
+      gain: 'Hold Alt to invert the gain. On Multiply layers this paints an EQ curve over time. [ / ] change size.',
+      eraser: 'Erases to silence, to 0 dB on Multiply layers, or closes the gate on Mask layers.',
+      lasso: 'Drag a freehand outline. Del deletes inside, Shift+Del keeps only the inside, Ctrl+I inverts, Esc deselects.',
+      smear: 'Sustain: drag forward in time from a hit to hold it as a drone. Frequency diffuses partials into a wash.',
+      freeze: 'Press on the instant to hold, then drag left or right to extend it.',
+      clone: 'Alt+click the source, then paint. With pitch shift on, painting an octave higher transposes by an octave.',
+      graft: S.Wd ? 'Paints the donor\'s fine structure through the specimen\'s envelope (cross-synthesis).' : 'Load a donor (header) to enable grafting.',
+    }[S.tool];
+    box.appendChild(hint);
+  },
+  layers(){
+    const box = $('layers'); box.innerHTML = '';
+    for (let i = S.layers.length - 1; i >= 0; i--){
+      const l = S.layers[i];
+      const el = document.createElement('div');
+      el.className = 'layer' + (i === S.active ? ' active' : '') + (l.mute ? ' muted' : '');
+      el.onclick = (e) => { if (e.target.closest('button,select,input')) return; S.active = i; UI.layers(); if (S.viewLayer) refreshDisplayOnly(); };
+      const mb = document.createElement('button'); mb.className = 'ic' + (l.mute ? '' : ' on'); mb.textContent = l.mute ? '–' : '◉';
+      mb.title = l.mute ? 'Unmute (M)' : 'Mute (M)'; mb.onclick = () => setProp(l, 'mute', !l.mute);
+      const sb = document.createElement('button'); sb.className = 'ic' + (l.solo ? ' on' : ''); sb.textContent = 'S'; sb.title = 'Solo';
+      sb.onclick = () => setProp(l, 'solo', !l.solo);
+      const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = l.name; nm.title = 'Double-click to rename';
+      nm.ondblclick = () => { const v = prompt('Layer name', l.name); if (v) setProp(l, 'name', v); };
+      const mv = document.createElement('span'); mv.className = 'mv';
+      if (l.kind !== 'specimen'){
+        const up = document.createElement('button'); up.textContent = '▲'; up.title = 'Move up'; up.disabled = i === S.layers.length - 1; up.onclick = () => moveLayer(i, i + 1);
+        const dn = document.createElement('button'); dn.textContent = '▼'; dn.title = 'Move down'; dn.disabled = i <= 1; dn.onclick = () => moveLayer(i, i - 1);
+        const del = document.createElement('button'); del.textContent = '✕'; del.title = 'Delete layer (undoable)'; del.onclick = () => deleteLayer(i);
+        mv.append(up, dn, del);
+      }
+      el.append(mb, sb, nm, mv);
+      const sub = document.createElement('div'); sub.className = 'sub';
+      const bl = document.createElement('select'); bl.title = 'Blend mode';
+      const modes = l.kind === 'specimen' ? [['normal', 'Normal']] : [['add', 'Add'], ['multiply', 'Multiply'], ['max', 'Max'], ['mask', 'Mask']];
+      for (const [v, t] of modes){ const o = document.createElement('option'); o.value = v; o.textContent = t; bl.appendChild(o); }
+      bl.value = l.blend; bl.disabled = l.kind === 'specimen';
+      bl.onchange = () => setBlend(l, bl.value);
+      const op = document.createElement('input'); op.type = 'range'; op.min = 0; op.max = 1; op.step = 0.01; op.value = l.opacity; op.title = 'Opacity';
+      const ov = document.createElement('span'); ov.className = 'mono muted'; ov.textContent = Math.round(l.opacity * 100) + '%';
+      let before = null;
+      op.onpointerdown = () => { before = l.opacity; };
+      op.oninput = () => { if (before == null) before = l.opacity; l.opacity = +op.value; ov.textContent = Math.round(l.opacity * 100) + '%'; throttledRefresh(); };
+      op.onchange = () => { const b = before; before = null; if (b !== l.opacity){ Hist.push({ type: 'prop', layerId: l.id, prop: 'opacity', before: b, after: l.opacity }); refreshAll(); } };
+      const kind = document.createElement('span'); kind.className = 'muted'; kind.textContent = l.kind;
+      sub.append(bl, op, ov, kind);
+      el.appendChild(sub);
+      box.appendChild(el);
+    }
+    const l = activeLayer();
+    $('layerHint').textContent = !l ? '' : l.blend === 'multiply' ? 'Multiply: paint with Gain or Draw to make a hand-drawn EQ over time (1.0 = 0 dB).'
+      : l.blend === 'mask' ? 'Mask: gates the layer directly below. Erase to close the gate; Draw at -30 dB reopens it.'
+      : l.kind === 'paint' ? 'Empty paint layer: use the Gain brush in Draw mode, Clone or Graft to fill it.' : '';
+    $('selAddLayer').disabled = S.layers.length >= MAX_LAYERS;
+    UI.info();
+  },
+  history(){
+    $('btnUndo').disabled = !Hist.undo.length; $('btnRedo').disabled = !Hist.redo.length;
+    const u = Hist.undo[Hist.undo.length - 1], r = Hist.redo[Hist.redo.length - 1];
+    $('btnUndo').title = 'Undo' + (u ? ' ' + (u.label || u.type) : '') + ' (Ctrl+Z)';
+    $('btnRedo').title = 'Redo' + (r ? ' ' + (r.label || r.type) : '') + ' (Ctrl+Shift+Z)';
+    UI.info();
+  },
+  transport(){
+    $('btnPlay').textContent = Player.mode === 'all' ? '■ Stop' : '▶ Play';
+    $('btnPlay').classList.toggle('on', Player.mode === 'all');
+    $('btnLoop').classList.toggle('on', Player.mode === 'sel');
+    $('btnScrub').classList.toggle('on', Player.scrubOn);
+  },
+  selection(){
+    const has = !!S.sel;
+    for (const id of ['btnSelDel', 'btnSelKeep', 'btnSelInv', 'btnSelNone']) $(id).disabled = !has;
+    $('selInfo').textContent = has ? `Selection ${S.selInverted ? '(inverted) ' : ''}spans ${(S.selBox[0] * S.H / SR).toFixed(2)}–${((S.selBox[1] + 1) * S.H / SR).toFixed(2)} s. Brushes affect only the selected cells.`
+      : 'No selection. Draw one with the Lasso (L); brushes then only affect the inside.';
+  },
+  preset(){ $('selPreset').value = S.preset; },
+  enable(){
+    for (const id of ['btnDonor', 'selDemoDonor', 'btnExport', 'btnPlay', 'btnLoop']) $(id).disabled = !S.loaded;
+    UI.selection(); UI.layers(); UI.toolState();
+  },
+  info(){
+    if (!S.loaded){ $('roInfo').textContent = ''; return; }
+    const layerMem = S.layers.reduce((a, l) => a + layerBytes(l), 0);
+    const mem = layerMem + S.comp.byteLength * 2 + S.src.byteLength + (S.Es ? S.Es.byteLength + S.Wd.byteLength : 0) + Hist.bytes;
+    const lat = stats.latency.length ? [...stats.latency].sort((a, b) => a - b)[Math.floor(stats.latency.length * 0.95)] : null;
+    $('roInfo').innerHTML = `<b>${(S.len / SR).toFixed(2)} s</b> · ${S.N}/${S.H} · ${S.F}×${S.K}` +
+      (S.origRate !== SR ? ` · src ${(S.origRate / 1000).toFixed(1)} kHz→48` : '') +
+      ` · mem <b>${fmtBytes(mem)}</b> · undo ${fmtBytes(Hist.bytes)}` + (lat != null ? ` · scrub p95 <b>${lat.toFixed(0)} ms</b>` : '');
+  },
+};
+let lifterTimer = 0;
+function debouncedLifter(){ clearTimeout(lifterTimer); lifterTimer = setTimeout(() => recomputeGrafts(), 300); }
+let refreshTimer = 0;
+function throttledRefresh(){ if (refreshTimer) return; refreshTimer = setTimeout(() => { refreshTimer = 0; refreshAll(); }, 60); }
+
+function setTool(t){
+  if (Tools.stroke) return;
+  S.tool = t; UI.toolState(); Overlay.dirty = true;
+  if (t === 'graft' && !S.Wd) banner('Graft needs a donor: load one from the header.', 'warn', 4000);
+}
+function setProp(l, prop, v){
+  const before = l[prop]; if (before === v) return;
+  l[prop] = v; Hist.push({ type: 'prop', layerId: l.id, prop, before, after: v, label: prop });
+  if (prop === 'name') UI.layers(); else refreshAll();
+}
+function setBlend(l, blend){
+  // Changing to/from gain modes changes the neutral value, so the layer content is kept but reinterpreted.
+  setProp(l, 'blend', blend);
+}
+function addLayer(blend){
+  if (!S.loaded) return;
+  if (S.layers.length >= MAX_LAYERS){ banner(`At most ${MAX_LAYERS} layers.`, 'warn'); return; }
+  const names = { add: 'Paint (Add)', multiply: 'EQ (Multiply)', max: 'Paint (Max)', mask: 'Mask' };
+  const l = makeLayer('paint', blend, names[blend] + ' ' + S.nextId);
+  const idx = S.active + 1;
+  S.layers.splice(idx, 0, l); S.active = idx;
+  Hist.push({ type: 'add', layer: l, index: idx, bytes: layerBytes(l), label: 'Add layer' });
+  refreshAll();
+}
+function deleteLayer(i){
+  const l = S.layers[i]; if (!l || l.kind === 'specimen') return;
+  S.layers.splice(i, 1); S.active = Math.min(S.active, S.layers.length - 1);
+  Hist.push({ type: 'del', layer: l, index: i, bytes: layerBytes(l), label: 'Delete layer' });
+  refreshAll();
+}
+function moveLayer(from, to){
+  if (to < 1 || to >= S.layers.length) return;
+  const [l] = S.layers.splice(from, 1); S.layers.splice(to, 0, l); S.active = to;
+  Hist.push({ type: 'move', from, to, label: 'Move layer' });
+  refreshAll();
+}
+
+// ==== INPUT ====
+const input = { pan: null, spaceDown: false, spaceUsed: false, lasso: null, pointerId: null };
+function localXY(e){ const r = $('overlay').getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+function initInput(){
+  const ov = $('overlay');
+  ov.addEventListener('pointerdown', (e) => {
+    if (!S.loaded || S.busy) return;
+    ov.focus(); Player.ensure(); Player.resume();
+    const [x, y] = localXY(e);
+    ov.setPointerCapture(e.pointerId); input.pointerId = e.pointerId;
+    if (e.button === 1 || (e.button === 0 && input.spaceDown)){
+      input.spaceUsed = true; input.pan = { x, y, f0: V.f0, f1: V.f1, lf0: V.lf0, lf1: V.lf1 }; e.preventDefault(); return;
+    }
+    if (e.button !== 0) return;
+    if (S.tool === 'lasso'){ input.lasso = [[xToF(x), yToLf(y)]]; Overlay.lasso = input.lasso; return; }
+    if (Tools.begin(x, y, e)) Player.painting = true;
+  });
+  ov.addEventListener('pointermove', (e) => {
+    const [x, y] = localXY(e);
+    Overlay.mouse = { x, y, inside: true }; Overlay.dirty = true;
+    if (!S.loaded) return;
+    UI_readout(x, y);
+    if (input.pan){
+      const p = input.pan, df = (x - p.x) / V.W * (p.f1 - p.f0), dl = (y - p.y) / V.Hh * (p.lf1 - p.lf0);
+      V.f0 = p.f0 - df; V.f1 = p.f1 - df; V.lf0 = p.lf0 + dl; V.lf1 = p.lf1 + dl; viewChanged(); return;
+    }
+    if (input.lasso){ const last = input.lasso[input.lasso.length - 1], pt = [xToF(x), yToLf(y)];
+      if (Math.abs(fToX(pt[0]) - fToX(last[0])) + Math.abs(lfToY(pt[1]) - lfToY(last[1])) > 2) input.lasso.push(pt); return; }
+    if (Tools.stroke){
+      const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+      for (const ce of evs){ const [cx, cy] = localXY(ce); Tools.move(cx, cy); }
+    } else Player.hover(xToF(x));
+  });
+  const up = (e) => {
+    if (input.pan){ input.pan = null; return; }
+    if (input.lasso){ const poly = input.lasso; input.lasso = null; Overlay.lasso = null; setSelection(poly.length > 2 ? poly : null); return; }
+    if (Tools.stroke){ Tools.end(); Player.painting = false; Player.endPaint(); UI.info(); }
+  };
+  ov.addEventListener('pointerup', up);
+  ov.addEventListener('pointercancel', up);
+  ov.addEventListener('pointerleave', () => { if (Overlay.mouse) Overlay.mouse.inside = false; Overlay.dirty = true; });
+  ov.addEventListener('contextmenu', (e) => e.preventDefault());
+  ov.addEventListener('wheel', (e) => {
+    if (!S.loaded) return;
+    e.preventDefault();
+    const [x, y] = localXY(e), z = Math.exp(e.deltaY * 0.0015);
+    if (e.shiftKey){ const lf = yToLf(y); V.lf0 = lf - (lf - V.lf0) * z; V.lf1 = lf + (V.lf1 - lf) * z; }
+    else { const f = xToF(x); V.f0 = f - (f - V.f0) * z; V.f1 = f + (V.f1 - f) * z; }
+    viewChanged();
+  }, { passive: false });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.target.matches('input[type=text],input:not([type]),textarea')) return;
+    const k = e.key, ctrl = e.ctrlKey || e.metaKey;
+    if (ctrl && (k === 'z' || k === 'Z')){ e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
+    if (ctrl && (k === 'y' || k === 'Y')){ e.preventDefault(); redo(); return; }
+    if (ctrl && (k === 'i' || k === 'I')){ e.preventDefault(); invertSelection(); return; }
+    if (ctrl && (k === 'e' || k === 'E')){ e.preventDefault(); exportAudio(); return; }
+    if (ctrl || e.altKey) return;
+    if (e.target.tagName === 'SELECT' || (e.target.tagName === 'INPUT' && e.target.type !== 'range' && e.target.type !== 'checkbox')) return;
+    if (k === ' '){ e.preventDefault(); if (e.repeat) return;
+      if (e.shiftKey){ Player.loopSel(); return; }
+      input.spaceDown = true; input.spaceUsed = false; return; }
+    const def = TOOL_DEFS.find(t => t.key.toLowerCase() === k.toLowerCase());
+    if (def){ setTool(def.id); return; }
+    switch (k){
+      case 'q': case 'Q': Player.toggleScrub(); break;
+      case 'm': case 'M': if (S.loaded) setProp(activeLayer(), 'mute', !activeLayer().mute); break;
+      case 'v': case 'V': $('chkViewLayer').checked = !$('chkViewLayer').checked; $('chkViewLayer').onchange(); break;
+      case '0': if (S.loaded) fitView(); break;
+      case '[': adjustSize(1 / 1.2); break;
+      case ']': adjustSize(1.2); break;
+      case 'Delete': case 'Backspace': if (S.sel){ e.preventDefault(); selectionErase(e.shiftKey); } break;
+      case 'Escape': clearSelection(); break;
+      case 'o': case 'O': $('fileSpec').click(); break;
+      case 'd': case 'D': if (S.loaded) $('fileDonor').click(); break;
+    }
+  });
+  window.addEventListener('keyup', (e) => {
+    if (e.key === ' '){ const used = input.spaceUsed; input.spaceDown = false; if (!used && !e.shiftKey && S.loaded) Player.playAll(); }
+  });
+  window.addEventListener('blur', () => { input.spaceDown = false; });
+
+  // drag and drop
+  const st = $('stage');
+  st.addEventListener('dragover', (e) => { e.preventDefault(); st.classList.add('dragover'); });
+  st.addEventListener('dragleave', (e) => { if (e.target === st || !st.contains(e.relatedTarget)) st.classList.remove('dragover'); });
+  st.addEventListener('drop', async (e) => {
+    e.preventDefault(); st.classList.remove('dragover');
+    const files = [...e.dataTransfer.files].filter(f => f.type.startsWith('audio') || /\.(wav|mp3|ogg|flac|m4a|aac|webm|aif|aiff)$/i.test(f.name));
+    if (!files.length){ banner('That does not look like an audio file.', 'warn'); return; }
+    const toDonor = S.loaded && (e.shiftKey || files.length > 1);
+    if (!toDonor || !S.loaded) await openFile(files[0], 'spec');
+    const donorFile = files.length > 1 ? files[1] : (toDonor ? files[0] : null);
+    if (donorFile && S.loaded) await openFile(donorFile, 'donor');
+  });
+  window.addEventListener('resize', () => Display.resize());
+  window.addEventListener('beforeunload', (e) => { if (S.dirty){ e.preventDefault(); e.returnValue = ''; } });
+}
+function adjustSize(m){
+  const P = toolParams[S.tool]; if (P.size == null) return;
+  P.size = clamp(Math.round(P.size * m), 2, 400);
+  const el = $('p_size'); if (el){ el.value = P.size; el.oninput(); }
+  Overlay.dirty = true;
+}
+function UI_readout(x, y){
+  const f = clamp(Math.round(xToF(x)), 0, S.F - 1), hz = yToHz(y), k = clamp(Math.round(hz / delta()), 0, S.K - 1);
+  const db = S.comp ? 20 * Math.log10(S.comp[f * S.K + k] + 1e-12) - S.refDB : 0;
+  $('roPos').innerHTML = `t <b>${(f * S.H / SR).toFixed(3)} s</b> f <b>${hz >= 1000 ? (hz / 1000).toFixed(2) + ' k' : hz.toFixed(0) + ' '}Hz</b> <b>${db.toFixed(1)} dB</b>`;
+}
+async function openFile(file, which){
+  try {
+    busy('Decoding ' + file.name + '…');
+    const r = await decodeFile(file);
+    busy(false);
+    if (which === 'spec') await loadSpecimen(r.samples, r.name, r.origRate);
+    else await loadDonor(r.samples, r.name);
+  } catch (err){ busy(false); banner(String(err.message || err), 'err', 0); }
+}
+
+function initControls(){
+  $('btnOpen').onclick = $('btnOpen2').onclick = () => $('fileSpec').click();
+  $('btnDonor').onclick = () => $('fileDonor').click();
+  $('fileSpec').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) openFile(f, 'spec'); };
+  $('fileDonor').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) openFile(f, 'donor'); };
+  $('selDemo').onchange = async (e) => { const v = e.target.value; e.target.value = ''; if (v) await loadSpecimen(generate(v), 'demo-' + v, SR); };
+  $('selDemoDonor').onchange = async (e) => { const v = e.target.value; e.target.value = ''; if (v) await loadDonor(generate(v), 'demo-' + v); };
+  $('btnDemo2').onclick = async () => { await loadSpecimen(generate('slam'), 'demo-slam', SR); if (S.loaded){ await loadDonor(generate('glide'), 'demo-whale'); setTool('graft'); } };
+  $('btnUndo').onclick = undo; $('btnRedo').onclick = redo;
+  $('btnExport').onclick = () => exportAudio();
+  $('btnPlay').onclick = () => Player.playAll();
+  $('btnLoop').onclick = () => Player.loopSel();
+  $('btnScrub').onclick = () => Player.toggleScrub();
+  $('rngLoopLen').oninput = (e) => { Player.loopMs = +e.target.value; $('valLoopLen').textContent = e.target.value + ' ms'; };
+  $('rngVol').oninput = (e) => { const v = +e.target.value; Player.setVol(v); $('valVol').textContent = v <= -40 ? '-∞' : v + ' dB'; };
+  $('rngFloor').oninput = (e) => { S.floorRel = +e.target.value; $('valFloor').textContent = e.target.value + ' dB'; Display.dirty = true; };
+  $('chkViewLayer').onchange = () => { S.viewLayer = $('chkViewLayer').checked; if (S.loaded) refreshDisplayOnly(); };
+  $('btnFit').onclick = () => { if (S.loaded) fitView(); };
+  $('selPreset').onchange = (e) => changePreset(e.target.value);
+  $('selAddLayer').onchange = (e) => { const v = e.target.value; e.target.value = ''; if (v) addLayer(v); };
+  $('btnSelDel').onclick = () => selectionErase(false);
+  $('btnSelKeep').onclick = () => selectionErase(true);
+  $('btnSelInv').onclick = invertSelection;
+  $('btnSelNone').onclick = clearSelection;
+  $('busyCancel').onclick = () => post({ type: 'cancel' });
+}
+
+// ==== MAIN LOOP ====
+function frame(){
+  Display.draw();
+  if (Overlay.dirty || Player.cur || S.selPoly){ Overlay.draw(); Overlay.dirty = false; }
+  requestAnimationFrame(frame);
+}
+
+// ==== TEST API (window.__st) ====
+// Points are in data coordinates: { t: seconds, hz: frequency }.
+function dataToScreen(p){ return [fToX(p.t * SR / S.H), hzToY(p.hz)]; }
+window.__st = {
+  S, V, statsRaw: stats, Hist, Player, Tools, toolParams,
+  generate,
+  async loadFloat32(samples, name){ S.autoConfirm = true; await loadSpecimen(samples instanceof Float32Array ? samples : Float32Array.from(samples), name || 'test', SR); },
+  async loadDonorFloat32(samples, name){ S.autoConfirm = true; await loadDonor(samples instanceof Float32Array ? samples : Float32Array.from(samples), name || 'donor'); },
+  async generateTestSpecimen(kind, seconds){ S.autoConfirm = true; await loadSpecimen(generate(kind, seconds), 'demo-' + kind, SR); },
+  setTool, setParam(tool, k, v){ toolParams[tool][k] = v; if (tool === S.tool) UI.toolState(); },
+  applyStroke(tool, params, points, opts = {}){
+    setTool(tool); Object.assign(toolParams[tool], params || {});
+    const pts = points.map(dataToScreen);
+    const ev = { altKey: !!opts.alt };
+    if (!Tools.begin(pts[0][0], pts[0][1], ev)) return false;
+    for (let i = 1; i < pts.length; i++) Tools.move(pts[i][0], pts[i][1]);
+    Tools.end(); Player.endPaint();
+    return true;
+  },
+  setCloneSource(p){ Tools.cloneSrc = { f: p.t * SR / S.H, lf: Math.log2(p.hz) }; Tools.cloneOff = null; },
+  undo, redo,
+  getLayer(i){ const l = S.layers[i]; return { id: l.id, name: l.name, kind: l.kind, blend: l.blend, opacity: l.opacity, mute: l.mute, solo: l.solo, mag: l.mag.slice(), tag: l.tag.slice() }; },
+  layers(){ return S.layers.map(l => ({ id: l.id, name: l.name, kind: l.kind, blend: l.blend, opacity: l.opacity, mute: l.mute, solo: l.solo })); },
+  setLayerMag(i, arr){ S.layers[i].mag.set(arr); refreshAll(); },
+  addLayer, deleteLayer, moveLayer, setProp(i, prop, v){ setProp(S.layers[i], prop, v); }, setActive(i){ S.active = i; UI.layers(); },
+  selectPolygon(points){ setSelection(points.map(p => [p.t * SR / S.H, Math.log2(p.hz)])); },
+  selectionErase, invertSelection, clearSelection,
+  changePreset: async (p) => { S.autoConfirm = true; await changePreset(p); },
+  async render(s0 = 0, s1 = S.len){ const d = await call({ type: 'render', s0, s1 }); return d.data; },
+  async exportWav(opts = {}){ S.autoConfirm = true; const r = await exportAudio({ noDownload: true, noPrompt: true, ...opts }); return r; },
+  async inconsistency(f0, f1){ const d = await call({ type: 'inconsistency', f0, f1 }); return d.value; },
+  cancelExport(){ post({ type: 'cancel' }); },
+  stats(){ return JSON.parse(JSON.stringify(stats)); },
+  fit: () => fitView(),
+  setView(f0, f1, lf0, lf1){ Object.assign(V, { f0, f1, lf0, lf1 }); viewChanged(); },
+};
+
+// ==== INIT ====
+function init(){
+  startWorker();
+  Display.init(); Overlay.init();
+  UI.tools(); initControls(); initInput();
+  Display.resize();
+  UI.selection(); UI.transport(); UI.history();
+  window.__st.ready = call({ type: 'ping' });
+  requestAnimationFrame(frame);
+}
+init();
+</script>
+</body>
+</html>

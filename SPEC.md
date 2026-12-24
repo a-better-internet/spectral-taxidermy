@@ -1,6 +1,6 @@
 # Spectral Taxidermy — Living Spec
 
-Status: **DRAFT v0.1, awaiting user approval** (no building until approved, per `CLAUDE.md`).
+Status: **v1.0 — APPROVED by the user 2026-12-24 (all defaults in §6). Prototype 1 built** (`index.html`; tests in `tests/acceptance.cjs`). Where §3–§5 and §5b/§8 disagree, §5b and §8 win.
 Source brief: `docs/BRIEF.md`. This file records goals, decisions with reasons, and testable acceptance criteria. Update it after any work.
 
 ---
@@ -203,7 +203,7 @@ All tools write to the **active layer**, are undoable as one entry per stroke, a
 
 ## 5b. Critique of v0.1 (independent critic) — fixes to adopt on approval
 
-These are technical corrections, not choices for the user. They will be folded into §3–§5 when the spec is approved.
+These are technical corrections, not choices for the user. **Adopted on approval**; §8 records how each was implemented.
 
 1. **Graft data placement.** Brushes run on the main thread but the specimen envelope (Es) and whitened donor (Wd) lived only in the worker. Fix: compute graft dabs in the worker. Replace the boolean `moved` flag with a per-cell `phaseTag` {original, donor, synth} so aligned graft uses donor phase.
 2. **Smear must sustain.** A pickup-based smudge decays to silence, so AC16 (drone from a hit) would fail. Fix: the default mode becomes *sustain* (a max-hold/decay kernel along time with a length parameter); smudge stays optional.
@@ -221,7 +221,7 @@ These are technical corrections, not choices for the user. They will be folded i
 
 ## 6. Open questions for the user
 
-Each has a proposed default. Reply "approve all" or override by number.
+**Resolved: the user approved every default below (2026-12-24).**
 
 1. **Live audio approach.** Use worker-rendered short buffers with crossfaded swaps (D4) instead of the brief's AudioWorklet frame streaming. *Default: approve.* It is more robust and testable, it meets the 100 ms target, and AudioWorklet can come later.
 2. **Mono, 48 kHz internally.** Mix stereo to mono, resample everything to 48 kHz, export mono 48 kHz 24-bit. *Default: approve.* Stereo comes in P2.
@@ -242,6 +242,66 @@ Each has a proposed default. Reply "approve all" or override by number.
 
 ---
 
+## 8. Implementation notes (Prototype 1 build)
+
+Decisions made while building, with reasons. Each one either refines or overrides §3–§5.
+
+**I1. Graft data (§5b-1).** The worker computes Es and Wd when a donor loads or the lifter changes, then transfers them to the main thread, and graft dabs run there like every other brush. *Reason:* one brush engine, and undo stays simple. It costs about 2 × 23 MB at 60 s.
+
+**I2. Phase tags.** Each layer has a per-cell `tag: Uint8Array` that replaces `moved`, with values 0 = specimen phase, 1 = donor phase and 2 = synthesised.
+- Specimen layers start at 0, donor layers at 1 and paint layers at 2.
+- Aligned graft writes 1. Smear, freeze and clone write 2, as do Draw on Add/Max layers and stretch/loop graft.
+- The composite takes `src` from the layer with the largest contribution, as in D3.
+
+**I3. Phase vocoder.**
+- Frames use zero-phase (fftshift) analysis.
+- Peaks are local maxima above −80 dB re the frame maximum.
+- A synthesised peak advances from the previous frame's *output* phase at its bin. Bins locked to a moved peak share its phase, so peak tracking falls out naturally.
+- The frequency estimate is the **power centroid** over the peak lobe (±3 bins, stopping at troughs), replacing parabolic interpolation. *Reason:* the log-parabolic fit is biased by about 0.25 bin on stretched (pitch-shifted) peaks. It measured 885.5 Hz against a target of 880, while the centroid gives 880.4 Hz.
+- Each region's synthesised cells lock to the region peak's phase, whatever that peak's phase source.
+
+**I4. Smear.**
+- *Sustain* (default) is a recursive max-hold with decay along time: `h = max(base, h·d)`, with lookback `length` (default 4 s) and `decay` (default 1 dB/s).
+- *Frequency* is a Gaussian blur with σ = `diffuse` bins; *Both* applies the hold, then the blur.
+- *Smudge* drags the current content along the stroke and is not idempotent within a stroke.
+
+**I5. Undo.**
+- A tile stores only its pre-stroke copy. Undo and redo **swap** that copy with the layer, so one copy per tile is enough and memory halves.
+- The budget is 128 MB; the oldest steps are dropped, with a one-time notice.
+- Deleting a layer stores the whole layer, counted in the budget.
+- A preset change is an undoable `grid` entry whenever the old layers fit the budget. Undoing it re-analyses with the old preset, which is deterministic, so the worker phases are restored exactly. If the old layers don't fit, the user must confirm a non-undoable change first.
+
+**I6. Playback.**
+- Play-all renders the whole file once. When edits happen during playback, it re-renders after a 150 ms debounce and swaps in the new buffer at the current position with a 20 ms equal-power crossfade.
+- The chunk scheduler and AC12 are dropped (§5b-4).
+- The scrub loop works as in D4 and always plays while painting.
+
+**I7. Behaviour changes from §4.**
+- The eraser on a **Mask** layer closes the gate (writes 0) instead of writing neutral 1. This matches image editors; Draw at −30 dB reopens the gate.
+- **Keep only** erases outside the selection over the whole active layer.
+- Layer reorder uses ▲/▼ buttons instead of drag.
+- The textured tip is cut (§5b-10).
+- The canvas has an "active layer only" view (`V`) rather than an overlay; gain layers appear in grey (Q12).
+
+**I8. Load path.** For a lone specimen, the composite equals the specimen, so loading skips the full recomposite and uses the dB field the worker computed. The main thread's longest task when loading 60 s is about 0 ms in tests. The original sample rate is read from the WAV header, because `decodeAudioData` resamples; for other formats it is unknown and shown as 48 kHz.
+
+**I9. UI.** Notice banners let pointer events through (only their close button takes clicks), because notices covering the canvas blocked lasso strokes during UI testing.
+
+### Test results (headless Chromium, SwiftShader; `node tests/acceptance.cjs`)
+All 20 automated checks pass: AC1–AC11, AC14–AC22, with AC12 dropped. Headline numbers:
+- Reconstruction error is −149 dB in the worst of 18 cases.
+- Undo and redo are bit-exact for all 10 operations.
+- Scrub-loop p95 latency is about 23 ms.
+- Freeze holds within 0.04 dB and 0.0 Hz.
+- Smear sustains with 1.6 dB of envelope spread.
+- Graft envelope r = 0.97.
+- Clone lands at 880.4 Hz.
+- Griffin-Lim residual falls from 0.36 to 0.045.
+- Undo stays within its 128 MB budget.
+
+The manual checks (AC13 clicks by ear, AC16/AC17 listening, AC23 visual rules) need a human with speakers.
+
 ## 7. Change log
 - v0.1 (2026-12-24): initial draft from brief. Not yet approved.
 - v0.1a (2026-12-24): critic findings (§5b) and questions 10–15 added. Not yet approved.
+- v1.0 (2026-12-24): approved by the user with all defaults; Prototype 1 built; §8 implementation notes added.
