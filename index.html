@@ -41,7 +41,12 @@ header .grow{flex:1}
 
 #stage{grid-row:2;position:relative;overflow:hidden;background:#0b100f}
 #stage canvas{position:absolute;left:0;top:0;width:100%;height:100%}
-#overlay{cursor:none;touch-action:none}
+/* The system pointer shows until a specimen is loaded; after that the drawn brush cursor replaces it,
+   except while panning, where a hand is shown. */
+#overlay{cursor:default;touch-action:none}
+#stage.loaded #overlay{cursor:none}
+#stage.loaded.hand #overlay{cursor:grab}
+#stage.loaded.panning #overlay{cursor:grabbing}
 #drop{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;
   color:var(--muted);text-align:center;pointer-events:none}
 #drop h2{color:var(--text);font-weight:600;font-size:20px;margin:0}
@@ -1090,7 +1095,7 @@ const Overlay = {
     this.rulers(ctx);
     // brush cursor
     const m = this.mouse;
-    if (m && m.inside){
+    if (m && m.inside && !input.spaceDown && !input.pan){
       const P = Tools.params();
       if (['gain', 'eraser', 'smear', 'clone', 'graft', 'freeze'].includes(S.tool) && !(S.tool === 'freeze' && P.extent === 'full')){
         const r = P.size / 2;
@@ -1707,7 +1712,7 @@ async function loadSpecimen(samples, name, origRate){
     // The composite of a lone specimen is the specimen itself: the worker already holds it and sent its dB field,
     // so skip the full recomposite (keeps the main thread responsive on 60 s files).
     Display.allocate(); fitView(); UI.layers();
-    $('drop').style.display = 'none';
+    $('drop').style.display = 'none'; $('stage').classList.add('loaded');
     UI.enable(); UI.info();
   } catch (err){ banner(String(err.message || err), 'err', 0); }
   finally { S.busy = false; busy(false); }
@@ -2076,7 +2081,7 @@ function initInput(){
     const [x, y] = localXY(e);
     ov.setPointerCapture(e.pointerId); input.pointerId = e.pointerId;
     if (e.button === 1 || (e.button === 0 && input.spaceDown)){
-      input.spaceUsed = true; input.pan = { x, y, f0: V.f0, f1: V.f1, lf0: V.lf0, lf1: V.lf1 }; e.preventDefault(); return;
+      input.spaceUsed = true; input.pan = { x, y, f0: V.f0, f1: V.f1, lf0: V.lf0, lf1: V.lf1 }; $('stage').classList.add('panning'); Overlay.dirty = true; e.preventDefault(); return;
     }
     if (e.button !== 0) return;
     if (S.tool === 'lasso'){ input.lasso = [[xToF(x), yToLf(y)]]; Overlay.lasso = input.lasso; return; }
@@ -2099,7 +2104,7 @@ function initInput(){
     } else Player.hover(xToF(x));
   });
   const up = (e) => {
-    if (input.pan){ input.pan = null; return; }
+    if (input.pan){ input.pan = null; $('stage').classList.remove('panning'); Overlay.dirty = true; return; }
     if (input.lasso){ const poly = input.lasso; input.lasso = null; Overlay.lasso = null; setSelection(poly.length > 2 ? poly : null); return; }
     if (Tools.stroke){ Tools.end(); Player.painting = false; Player.endPaint(); UI.info(); }
   };
@@ -2127,7 +2132,7 @@ function initInput(){
     if (e.target.tagName === 'SELECT' || (e.target.tagName === 'INPUT' && e.target.type !== 'range' && e.target.type !== 'checkbox')) return;
     if (k === ' '){ e.preventDefault(); if (e.repeat) return;
       if (e.shiftKey){ input.spaceDown = true; input.spaceUsed = true; Player.loopSel(); return; }
-      input.spaceDown = true; input.spaceUsed = false; return; }
+      input.spaceDown = true; input.spaceUsed = false; $('stage').classList.add('hand'); Overlay.dirty = true; return; }
     const def = TOOL_DEFS.find(t => t.key.toLowerCase() === k.toLowerCase());
     if (def){ setTool(def.id); return; }
     switch (k){
@@ -2144,9 +2149,9 @@ function initInput(){
     }
   });
   window.addEventListener('keyup', (e) => {
-    if (e.key === ' '){ const used = input.spaceUsed; input.spaceDown = false; if (!used && !e.shiftKey && S.loaded) Player.playAll(); }
+    if (e.key === ' '){ const used = input.spaceUsed; input.spaceDown = false; $('stage').classList.remove('hand'); Overlay.dirty = true; if (!used && !e.shiftKey && S.loaded) Player.playAll(); }
   });
-  window.addEventListener('blur', () => { input.spaceDown = false; });
+  window.addEventListener('blur', () => { input.spaceDown = false; $('stage').classList.remove('hand', 'panning'); });
 
   // drag and drop
   const st = $('stage');

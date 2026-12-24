@@ -334,8 +334,31 @@ The manual checks (AC13 clicks by ear, AC16/AC17 listening, AC23 visual rules) n
 - **Manual checks.** AC13 (no clicks by ear), the AC16/AC17 listening checks and AC23 (visual rules) need a person with speakers.
 - **Reviewer's alternative.** Have the worker own the whole document (layers, history), with the main thread sending commands. That would remove the mirrored state; consider it for P2 together with splitting the file.
 
+### Bug fix after round 1: invisible pointer (reported by the user)
+**Symptom.** Before a file was loaded, the mouse pointer vanished everywhere over the stage except on the buttons.
+
+**Cause.** `#overlay` always had `cursor: none`, because the app draws its own brush cursor, but nothing is drawn until a specimen is loaded.
+
+**Fix.**
+- The system cursor now shows until a specimen is loaded.
+- After that, the drawn cursor replaces it.
+- Holding Space shows a grab hand, and panning shows a grabbing hand.
+
+**Why the agents missed it.**
+- Playwright screenshots never include the system pointer.
+- The tests checked only the drawn overlay, and only after load.
+- The reviewer reads code against the acceptance criteria, and no criterion covered pointer visibility.
+
+**AC24 (new, automated).**
+- The pointer is never invisible: on the empty stage the computed cursor is not `none` at any sampled point.
+- After load, the drawn cursor actually draws pixels under the pointer.
+- Space shows `grab`.
+
+**Rule for future rounds:** every UI state (empty, loading, loaded, busy, panning) is checked for a visible pointer, with an acceptance criterion per state.
+
 ## 7. Change log
 - v0.1 (2026-12-24): initial draft from brief. Not yet approved.
 - v0.1a (2026-12-24): critic findings (§5b) and questions 10–15 added. Not yet approved.
 - v1.0 (2026-12-24): approved by the user with all defaults; Prototype 1 built; §8 implementation notes added.
 - v1.1 (2026-12-24): review round 1 fixes; tests AC7b and UI1 added; open items listed.
+- v1.2 (2026-12-24): invisible-pointer bug fixed; AC24 added.

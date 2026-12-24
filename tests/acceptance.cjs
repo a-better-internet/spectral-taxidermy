@@ -400,6 +400,31 @@ const tests = {
     const pass = r.opacity < 0.3 && r.blendPeak > 0.1 && r.midStrokeUndo && r.zeroSmear < 1e-6 && r.startPos.was > 0 && r.startPos.now === 0 && r.mode === 'sel';
     return { pass, detail: JSON.stringify(r) };
   },
+  // AC24: the pointer is never invisible. Before load the system cursor shows over the whole stage;
+  // after load a drawn cursor replaces it, and Space shows a hand.
+  async AC24(page){
+    const p2 = await page.context().newPage(); await p2.goto(FILE);
+    const box = await p2.locator('#stage').boundingBox();
+    const pts = [[0.5, 0.5], [0.1, 0.1], [0.9, 0.9], [0.5, 0.15]];
+    const empty = [];
+    for (const [fx, fy] of pts){
+      const x = box.x + box.width * fx, y = box.y + box.height * fy;
+      await p2.mouse.move(x, y);
+      empty.push(await p2.evaluate(([x, y]) => getComputedStyle(document.elementFromPoint(x, y)).cursor, [x, y]));
+    }
+    await p2.evaluate(async () => { await __st.ready; await __st.generateTestSpecimen('sine'); });
+    const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+    await p2.mouse.move(cx, cy); await p2.waitForTimeout(80);
+    const loaded = await p2.evaluate(([x, y]) => getComputedStyle(document.elementFromPoint(x, y)).cursor, [cx, cy]);
+    // the drawn cursor must actually appear: compare overlay pixels around the pointer
+    const drawn = await p2.evaluate(([x, y]) => { const o = document.getElementById('overlay'), r = o.getBoundingClientRect(), d = devicePixelRatio > 2 ? 2 : devicePixelRatio;
+      const px = o.getContext('2d').getImageData((x - r.left - 30) * d, (y - r.top - 30) * d, 60 * d, 60 * d).data; let n = 0; for (let i = 3; i < px.length; i += 4) if (px[i] > 0) n++; return n; }, [cx, cy]);
+    await p2.keyboard.down(' ');
+    const hand = await p2.evaluate(([x, y]) => getComputedStyle(document.elementFromPoint(x, y)).cursor, [cx, cy]);
+    await p2.keyboard.up(' '); await p2.close();
+    const pass = empty.every(c => c !== 'none') && loaded === 'none' && drawn > 20 && hand === 'grab';
+    return { pass, detail: `empty stage cursors ${empty.join('/')}; loaded: system ${loaded}, drawn cursor px ${drawn}; Space: ${hand}` };
+  },
   async AC20(page){
     const fs = require('fs');
     const src = fs.readFileSync(path.resolve(__dirname, '..', 'index.html'), 'utf8');
