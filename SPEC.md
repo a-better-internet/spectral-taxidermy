@@ -356,9 +356,170 @@ The manual checks (AC13 clicks by ear, AC16/AC17 listening, AC23 visual rules) n
 
 **Rule for future rounds:** every UI state (empty, loading, loaded, busy, panning) is checked for a visible pointer, with an acceptance criterion per state.
 
+## 9. Round 2: UI polish and drawing tools (DRAFT, awaiting approval)
+
+Status: **draft for user approval. Nothing in this section is built.** It extends §3–§5 and §8; where they disagree, this section wins once approved. One builder only (the app is still one file).
+
+### 9.1 Goals
+- **R2-G1 Looks like an instrument.** One coherent visual language: one icon set, one slider style, readouts that never wrap, notices that stay out of the way.
+- **R2-G2 Draw sound, not blobs.** P1 can only paint round dabs. Round 2 adds tools that draw *clean tonal material* (partials, harmonic stacks) and *precise regions* (boxes, time ranges), which are what sound designers reach for first.
+- **R2-G3 Hear the difference.** An A/B switch and a level meter make every edit easy to judge.
+- **R2-G4 No regressions, never a lost pointer.** Every new UI state has a pointer-visibility check (§8 rule); every new tool is undoable bit-exactly; P1 checks keep passing.
+
+### 9.2 Questioning "other drawing tools"
+"More tools" can mean breadth (many brushes) or capability (things you cannot do today). Today's gaps, found by trying common sound-design tasks with P1:
+1. *Draw a clean whistle, glide or chord.* The Draw-mode gain brush makes smeared, noisy blobs, because a round screen-space dab covers many bins. → **Partial pen** draws a line whose spectral profile is the analysis window's main lobe, so it resynthesises as a pure sinusoid.
+2. *Draw a pitched tone with timbre, or remove a hum and all its harmonics.* Needs N lines at integer multiples. → **Harmonic brush** (draw or cut a harmonic stack).
+3. *Select "1.2–1.8 s, 200 Hz–2 kHz" exactly, or "this whole time span".* Lasso is freehand only. → **Box select** and **time-range select**, with add/subtract modifiers and the feather that was cut from P1.
+4. *Fade in/out, tilt EQ.* Possible today only with many gain strokes. → **Ramp** tool (below the cut line).
+Texture spray, pen pressure and presets add breadth, not capability, so they are deferred (9.3).
+
+### 9.3 Scope
+**In (above the cut line unless marked):** A1 icons, A2 sliders/value fields, A3 layer cards, A4 toasts, A5 empty state, B1 grid, B2 cursor readout, B3 colour bar + colour maps *(below cut)*, B4 overview strip *(below cut)*, B5 playhead/loop region, B6 brush-cursor intent, C1 transport + meter, C2 A/B, a small logo mark *(below cut)*; tools: Partial pen, Harmonic brush, Box/time-range selection with modifiers, selection feather *(below cut)*, Ramp *(below cut)*. Reviewer items pulled in: **lasso feather** (fits the selection work) and **play-all job replacement** (fits the transport work).
+
+| Deferred | Reason |
+|---|---|
+| C3 light "taxidermy" theme | Breaks the CLAUDE.md dark palette; needs user approval (Q3). Only the logo mark is proposed now. |
+| Texture/noise spray brush | Cut in P1 (§5b-10); a random tip breaks the within-stroke idempotence that AC7/AC9 rely on. A Partial pen with *Width > 0* covers noise bands deterministically. |
+| Pen pressure | Q8 targets desktop + mouse; no tablet in CI to test; mice report a constant 0.5, which needs special-casing. Small; do it with tablet testing (Q5). |
+| Brush presets | Need persistence; project save is still deferred. `localStorage` on `file://` is per-browser and fragile. |
+| Formant envelope per harmonic | A Multiply layer painted with the gain brush already shapes formants; a per-harmonic envelope editor is a lot of UI (Q6). |
+| Polyline / multi-segment pen, selection edge handles | Depth over breadth: one straight-or-curved segment per stroke, redrag to reselect. |
+| Worker-owns-document refactor (reviewer) | Belongs with the file split in P2. |
+
+### 9.4 Design decisions
+**U1 Icons (A1).** One inline `<svg><symbol>` sprite, 20×20 viewBox, 1.5 px stroke, `currentColor`, no fills except accents. Tool buttons 32×32; active tool gets a teal tint and a 2 px teal left bar. Same sprite for transport, eye (mute), headphones (solo), blend badges. *Reason:* the mixed Unicode glyphs render differently per OS and Gain's ◐ is tiny; inline SVG keeps AC20 (no requests).
+
+**U2 Sliders and value fields (A2).** Style the **native** `<input type=range>` (`appearance:none`; 3 px track, teal fill via a CSS variable, 10 px thumb) rather than building a DOM slider. Bipolar params (gain, trim) fill from 0. Each value sits in a fixed-width (8ch) monospace field that never wraps: drag horizontally to scrub (1 step/px, Shift ×0.1), double-click to type, Enter commits, Esc cancels, arrows step. Cursor over the field is `ew-resize`. *Reason:* native ranges keep keyboard access, focus rings and the existing tests; the wrap bug is a layout bug (grid column too narrow), fixed by the fixed-width field.
+
+**U3 Layer cards (A3).** Card = 96×24 thumbnail (max-pooled dB of the layer, current colour map, gain layers grey) + name + blend badge (`ADD`, `MUL`, `MAX`, `MASK`, teal outline) + eye/headphone icons + opacity value field. Thumbnails update incrementally for dirty columns, debounced 250 ms, off the stroke path. Specimen-label styling of names (small caps, thin rule) is used in the dark theme.
+
+**U4 Toasts (A4).** Bottom-right of the stage, above the transport, max 3 stacked. Info auto-dismisses after 5 s (hover pauses); warnings (amber) and errors persist until closed. Toasts take pointer events only on their own box, with `cursor: default`; the drawn brush cursor hides while over a toast. The WebGL-fallback banner becomes a persistent amber badge in the info bar plus one toast. Blocking errors stay modal. *Reason:* notices over the canvas blocked strokes (I9) and cover the hero.
+
+**U5 Empty state (A5).** The built-in harmonic + chirp generator is analysed at startup (≤ 200 ms, in the worker) and drawn by the normal renderer at 40 % brightness, drifting 20 px/s. Over it: a 2 px dashed teal drop zone (radius 12) with *Open file* and four demo cards (Harmonic, Chirp, Noise burst, Pink noise) each with a thumbnail. Drag-over brightens the zone. `prefers-reduced-motion` → static. The animation stops on load. System cursor visible throughout (AC24).
+
+**U6 Canvas aids (B1, B2, B5, B6).**
+- Grid: octave lines at each C (C1…C9, labelled on the ruler) at 12 % alpha, second lines at 8 %, tenths when > 200 px/s. Toggle `Ctrl+'`.
+- Readout: a small mono label 16 px right/below the drawn cursor, flipping at stage edges: `1.234 s · 440.0 Hz · A4 +0¢ · −23.1 dB` (composite dB at the cell). A4 = 440 Hz, 12-TET. Shown on hover and while painting; toggle `I`. The footer readout stays.
+- Playhead: 1.5 px `#e6ece9` line with a teal glow and a triangle on the time ruler. Scrub loop: teal band at 15 % alpha with edge ticks while active.
+- Brush cursor intent: ring colour amber for boost (gain > 0, or Alt-inverted cut), teal for cut, `#e6ece9` for draw/harmonic/clone, muted for eraser; flips live when Alt is pressed. A 12 px tool icon sits at the ring's top-right. A disabled tool (Graft without donor) draws a slashed circle.
+
+**U7 Transport (C1, C2).** 32 px icon buttons (play/stop, loop, scrub, A/B). LCD-style time `MM:SS.mmm` in 18 px mono, teal on an inset dark panel, showing play position (cursor time when stopped). Output meter: peak + RMS bars −60…0 dBFS from an `AnalyserNode`, peak hold 1.5 s, amber clip latch above 0 dBFS (click to clear).
+**A/B** (`A`): *A* plays the decoded original samples (kept in memory, ≈ 11.5 MB at 60 s); *B* plays the edit. Switching keeps the position and crossfades 20 ms; works for play-all, loop and scrub. While on A, an amber `A · ORIGINAL` badge shows in the transport and on the stage; the spectrogram keeps showing the edit (Q4). Painting while on A switches to B (you must hear what you paint).
+**Play-all fix (reviewer):** play-all requests get their own slot that a scrub or other job can never replace; Stop/Play state is derived from whether a source is actually scheduled.
+
+**U8 Colour maps and colour bar (B3, below cut).** Maps: magma (default), inferno, and teal "specimen" (black → deep teal → `#3aa892` → pale mint → near-white, monotonic L*). The teal map loosens "magma/inferno-like" (Q2). A 10 px dB colour bar on the stage's right edge, ticks from floor to 0 dB; dragging it vertically sets the floor (`ns-resize`).
+
+**U9 Overview strip and time ruler (B4).** A 16 px time ruler along the top of the spectrogram is **above** the cut, because time-range selection needs it. The 44 px overview strip above it (below cut) shows a min/max waveform of the latest full render (initially the original; refreshed in the worker 500 ms after the last edit, at lower priority than scrub), the view window as a teal box (drag = pan, drag edges = zoom, click outside = centre there), playhead and selection span.
+
+**U10 Selection model.** The selection becomes a `Uint8` weight per cell (0–255) instead of a hard mask; brushes multiply their weight by it. Lasso, Box and Range all take **Shift = add, Alt = subtract**, otherwise replace. Feather (0–20 px, default 0) is converted at creation to frames and bins at the current zoom and applied as a separable 3-pass box blur. Selections stay non-undoable (they are not data), as in P1.
+
+### 9.5 New tool behaviour
+All write to the active layer, are one undo entry per stroke, respect the selection weight, and follow D11's `wmax` rule. "Kernel" = Hann main-lobe magnitude centred on the exact (fractional) bin of f, ±2 bins, so the PV centroid (I3) recovers f.
+
+| Tool (key) | Behaviour | Parameters (default) |
+|---|---|---|
+| **Partial pen** (P) | Drag from A to B: a straight path in (time, log f), i.e. an exponential glide. **Shift** = constant pitch (horizontal). On release a midpoint handle appears; dragging it bends the path into a quadratic Bézier, re-applied from the stroke base each move. Enter, a new stroke or a tool change commits; Esc cancels the whole stroke (no history entry). For each frame on the path, every harmonic h ≤ N with h·f < Nyquist gets the kernel (widened to a Gaussian of *Width* cents if > 0). *Draw* mode: with target `T = A·10^(−roll·log2(h)/20)·kernel`, `cell = lerp(base, max(base, T), o)`, tag 2. *Gain* mode: `cell = base·10^(g·o·kernel/20)`, tag kept (cut a whistle). Attack/release fades at the ends. Note snap rounds A and B to 12-TET. | mode draw, level −30 dB, gain −24 dB, harmonics 1 (1–32), rolloff 6 dB/oct (0–24), odd only off, width 0 ¢ (0–200), attack/release 10 ms (0–200), snap off |
+| **Harmonic brush** (H) | A round-dab brush whose frequency footprint is a harmonic stack: f0 = frequency at the dab centre; harmonics h = 1…N get the kernel (or *Width*); time extent = brush diameter with hardness falloff. **Shift** locks f0 to the stroke's first dab. Snap rounds f0 to 12-TET. *Draw* paints a pitched tone with timbre (tag 2); *Gain* cuts or boosts the stack (de-hum: f0 = 50 Hz, gain −60). | size, hardness, opacity, mode draw, level −30 dB, gain −24 dB, harmonics 8 (1–32), rolloff 6 dB/oct, odd only off, width 0 ¢, snap off |
+| **Box select** (R) | Drag a screen rectangle; cells whose centre is inside are selected. Shift/Alt modifiers (U10). Marching ants as for lasso. | feather 0 px (0–20) |
+| **Time-range select** (drag on time ruler) | Selects full height between t0 and t1; also sets the loop span. Modifiers as above. Available whatever the active tool. | feather (shared) |
+| **Ramp** (U, below cut) | Drag A→B. Gain varies linearly in dB from *start* at A to *end* at B along the drag direction (projected in screen space); beyond the ends it holds the end values. Applies within the selection weight, or the whole active layer. Horizontal drag = fade, vertical = tilt EQ. Shift constrains to horizontal/vertical. Live preview (≤ 1 update / 50 ms), committed on release. Multiply/Mask clamps as in D2; tags unchanged. Quick buttons: Fade in, Fade out, Tilt. | start 0 dB, end −60 dB (−96 = −∞ … +24) |
+
+### 9.6 Acceptance criteria (continuing from AC24)
+**Pointer visibility (one check per state; one automated walk that samples `elementFromPoint` + computed `cursor` on a grid, and overlay pixels where `cursor: none`)**
+25. [A] Empty state, with the animated background running: no sampled point over stage, drop zone or demo cards has `cursor: none`; cards show `pointer`.
+26. [A] During file drag-over and during loading/analysis the stage cursor is `copy` / `progress`, never `none`.
+27. [A] Loaded, for **every** tool including P, H, R, U: the drawn cursor draws pixels under the pointer and no element under it shows a system cursor (exactly one cursor). Graft without a donor draws the slashed circle.
+28. [A] Partial pen with a pending handle: over the handle the drawn cursor changes to a move glyph; pixels drawn.
+29. [A] Over a toast, the time ruler, the overview strip, the colour bar and value fields: system cursors `default`, `ew-resize`/`col-resize`, `grab` (view box) / `pointer`, `ns-resize`, `ew-resize`; the drawn cursor is hidden there.
+30. [A] Busy (export with Griffin-Lim, preset re-analysis) and modal confirm: cursor `progress`/`default`, never `none`. Space-pan still shows `grab`/`grabbing` (AC24 kept).
+
+**UI polish**
+31. [A] At 1280×720 and 1920×1080 no `.val` field wraps (height = one line) for any tool's panel, and no control overflows the right panel.
+32. [A] Every toolbar, transport, layer-card and panel control has a `title`; every one with a shortcut names it. Toolbar icons are inline SVG; AC20 still passes.
+33. [A] Toasts: info disappears after 5 ± 0.5 s, warnings persist; no toast covers the stage centre; a stroke under a toast's area but outside its box paints normally.
+34. [A] Value-field scrub: dragging 20 px right on Size raises it by 20; Shift gives 2; Esc during typing restores the old value. Layer-opacity scrub is one undo entry.
+35. [A] Layer thumbnails change within 500 ms of a stroke and equal the max-pooled layer within 1 LSB.
+36. [A] Readout: at 440 Hz shows `A4 +0¢`, at 446.4 Hz `A4 +25¢`, dB within 0.1 of `getLayer`-derived composite.
+37. [A] Empty-state animation: zero rAF work per second after load; static under `prefers-reduced-motion`.
+38. [A] A/B: the A path render equals the decoded input sample-exactly; switching during play changes position by ≤ 1 ms. [M] No click on switch.
+39. [A] Meter: a full-scale sine reads −3 ± 0.5 dBFS RMS and 0 ± 0.5 dBFS peak; clip latch sets above 0 dBFS.
+40. [A] Play-all can't be replaced: queue play-all, then 20 scrub requests; playback starts and the Stop state matches a scheduled source.
+41. [A] (below cut) Colour maps: L* is monotonic for all three LUTs; dragging the colour bar changes the floor. Overview: dragging the view box by x px pans by the matching time ±1 frame.
+42. [A] With all new overlays on, AC10 (scrub p95 ≤ 100 ms) and AC11 (≤ 8 ms per dab, ×2 for software GL) still pass.
+43. [M] Before/after screenshots of empty, loaded, each new tool and the transport are attached; AC23 re-checked.
+
+**Drawing tools**
+44. [A] Partial pen, constant 1000 Hz, 1 s, Draw −20 dB, on an empty Add layer: dominant frequency 1000 ± 2 Hz; energy > 50 Hz away ≤ −40 dB re the partial; no click at ends (AC13 click detector).
+45. [A] Glide 200→800 Hz over 1 s: estimated instantaneous frequency stays within ±1 % of the exponential path over the middle 90 %. Bézier bend moves the midpoint frequency as drawn ±2 %.
+46. [A] Harmonics: N = 8, rolloff 6 dB/oct at 220 Hz → harmonic h level within ±1.5 dB of −6·log2 h; odd only → even harmonics ≤ −40 dB re fundamental.
+47. [A] Harmonic cut: on the harmonic specimen, gain −60 at its f0 with N covering its harmonics reduces each by ≥ 40 dB, while energy midway between harmonics changes < 1 dB.
+48. [A] Note snap puts endpoints/f0 within 1 ¢ of 12-TET.
+49. [A] Box select selects exactly the cells whose centres are inside; Shift adds, Alt subtracts (set algebra checked on cells); time-range select covers all bins between t0 and t1.
+50. [A] Feather 10 px: selection weight rises monotonically across the edge over 10 ± 3 px; a −60 dB gain stroke then shows a smooth (monotonic) transition.
+51. [A] (below cut) Ramp 0→−60 dB horizontally over a sine: 50 ms RMS follows the linear-dB line within ±1 dB; vertical tilt on pink noise changes the slope by the set dB/oct ±1. A full 60 s layer ramp commits ≤ 300 ms after release.
+52. [A] AC7 extended: every new tool (including a Bézier-edited pen stroke and an Esc-cancelled one, which leaves no entry) undoes and redoes bit-exactly. AC21 extended to the new tools and UI.
+
+### 9.7 Build order and cut line
+1 pointer-state test walk (AC25–30) against the current UI, so later steps can't regress it → 2 icons + sliders/value fields (A1, A2) → 3 toasts (A4) → 4 cursor intent, readout, grid (B6, B2, B1) → 5 time ruler, Box/Range select, modifiers, `Uint8` selection weight → 6 Partial pen (line, Shift, Bézier, harmonics, snap) → 7 Harmonic brush (shares the kernel) → 8 transport, meter, A/B, play-all fix (C1, C2) → 9 playhead and loop region (B5) → 10 layer cards + thumbnails (A3) → 11 empty state (A5)
+**— cut line —** 12 colour maps + colour bar (B3) → 13 overview strip (B4) → 14 Ramp → 15 feather → 16 logo mark.
+Cut from the end. Screenshots before/after for each UI step (CLAUDE.md). Reviewer runs after step 11 and again at the end.
+
+### 9.8 Open questions for the user
+1. **Tool set.** Add Partial pen, Harmonic brush, Box/Time-range selection (above the cut) and Ramp (below it); defer spray, pressure and presets. *Default: approve.*
+2. **Teal "specimen" colour map.** It loosens "magma/inferno-like". *Default: include as an option; magma stays the default.*
+3. **Light "taxidermy" theme (C3).** *Default: defer; add only a small logo mark and specimen-label styling for layer names in the dark theme.*
+4. **What A plays.** *Default: the untouched decoded original; the spectrogram keeps showing the edit, with an amber `A · ORIGINAL` badge.* (Alternative: show the original spectrogram too.)
+5. **Pen pressure.** *Default: defer until it can be tested on a tablet.* (Alternative: include, off by default, mapped to size and opacity.)
+6. **Formants on the harmonic brush.** *Default: defer; shape formants with a Multiply layer.*
+7. **Tuning reference.** *Default: fixed A4 = 440 Hz, 12-TET, for snap and readout.* (Alternative: an adjustable A4 field, 415–466 Hz.)
+8. **Cursor readout.** *Default: on, toggle with `I`.*
+
+### 9.9 Critique of the round 2 draft (independent critic) — fixes to adopt on approval
+1. **Pending Bézier handle deadlocks the app.** Releasing the drag must commit a normal undo entry and keep `Tools.pending = {entry, path}`.
+   - Dragging the handle amends that same entry.
+   - Any edit action or tool switch commits the pending path first.
+   - Esc cancels a pending path, and otherwise deselects.
+   - Add ACs for undo, export, tool switch and Esc while a path is pending.
+2. **De-hum depth.** In Gain mode, the pen and harmonic brush cut with a flat notch of ±(2 bins + Width) with cosine edges, not the lobe kernel, which reaches only about −30 dB. Warn when harmonic spacing is under 4 bins ("use Tonal"). Add a 50/60 Hz de-hum AC on the Tonal preset.
+3. **Width > 0 is a thick tone, not noise,** because the phase vocoder locks the whole region. For a real noise band, add phase tag 3 (seeded random phase per cell, never locked). Fix the deferral table's claim about this.
+4. **Glide accuracy.** Tag-2 peaks get a trapezoidal phase advance: the mean of the previous and current frame frequencies, times H. Re-run AC15 and AC18. Pen paths are single-valued in time: the handle is clamped between t(A) and t(B), and a purely vertical drag draws a one-frame tick.
+5. **Pure-sine guarantee.**
+   - Level means sine amplitude.
+   - Harmonics stop at h·f < Nyquist − 2Δf, and f must be at least 2Δf.
+   - Purity holds over quiet ground only; over existing content, mixed phase sources can beat. Say so in the hint.
+6. **Harmonic brush.** Use one f0 per frame, interpolated along the path, instead of overlapping round dabs that stack several fundamentals. Brush diameter sets only the end fades.
+7. **Cut line.** These move below the cut:
+   - the Bézier handle (ship straight lines and Shift first);
+   - the animated empty-state background (static demo cards instead);
+   - layer thumbnails;
+   - the `Uint8` selection weights, which go with feather; selections stay boolean above the cut.
+8. **ACs.**
+   - AC26: test `dropEffect`, because CSS cursors don't apply during OS drag-and-drop.
+   - AC35: define the LSB reference.
+   - AC45: give f(t_mid) explicitly.
+   - AC43: becomes an automated capture script that saves before/after PNGs per build step to `docs/screens/` (CLAUDE.md rule 6), with manual sign-off.
+   - Add an aliasing AC, a modifier-clash AC and the pending-state ACs.
+9. **Visual rules.** Amber is the warning colour, so the boost cursor uses a warm white-orange; the A·ORIGINAL badge stays amber because it is a caution. The 18 px LCD readout is a flagged exception to the 12–13 px rule.
+10. **Modifiers.** Alt-drag moves windows on some Linux desktops, so Ctrl/Cmd also subtracts from a selection. The grid shortcut becomes `K` instead of Ctrl+' (which needs a US layout).
+
+### 9.10 Consolidated open questions (draft and critic), each with a proposed default
+1. **Tool set:** Partial pen (straight lines with Shift for constant pitch), Harmonic brush and Box/Range select above the cut; Bézier handle, Ramp and feather below it; spray, pressure and presets deferred. *Default: approve.*
+2. **Width on the pen:** a real noise band (random-phase tag 3) or just a thicker tone? *Default: noise band.*
+3. **De-hum at 50/60 Hz** with a flat notch and a hint to use Tonal. *Default: must-have.*
+4. **Teal "specimen" colour map** as an option, with magma staying the default. It sits below the cut. *Default: include as an option.*
+5. **Light "taxidermy" theme.** *Default: defer; add only a logo mark and specimen-label styling in the dark theme.*
+6. **What A plays in A/B.** *Default: the untouched original audio, with an amber `A · ORIGINAL` badge; the spectrogram keeps showing the edit.*
+7. **Tuning:** fixed A4 = 440 Hz, 12-TET. *Default: fixed* (the alternative is an adjustable 415–466 Hz field).
+8. **Cursor readout.** *Default: on, toggled with `I`; the grid toggles with `K`.*
+9. **Boost cursor colour.** *Default: warm white-orange (amber stays the warning colour).*
+10. **Pen pressure.** *Default: defer until it can be tested on a tablet.*
+
 ## 7. Change log
 - v0.1 (2026-12-24): initial draft from brief. Not yet approved.
 - v0.1a (2026-12-24): critic findings (§5b) and questions 10–15 added. Not yet approved.
 - v1.0 (2026-12-24): approved by the user with all defaults; Prototype 1 built; §8 implementation notes added.
 - v1.1 (2026-12-24): review round 1 fixes; tests AC7b and UI1 added; open items listed.
 - v1.2 (2026-12-24): invisible-pointer bug fixed; AC24 added.
+- v1.3-draft (2026-12-24): §9 Round 2 draft (UI polish, Partial pen, Harmonic brush, Box/Range select, Ramp; AC25–AC52). Awaiting approval.
+- v1.3a-draft (2026-12-24): critic findings (§9.9) and consolidated questions (§9.10) added. Round 2 not yet approved.
