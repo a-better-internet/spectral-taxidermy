@@ -286,18 +286,19 @@ const tests = {
         for (let f = fStart; f < fEnd; f += 4){
           const [ro, eo] = smooth(out.subarray(f * K, f * K + 1000));
           const [rs, es] = smooth(spec.subarray(f * K, f * K + 1000));
-          const [rd, ed] = smooth(donor.subarray(Math.min(f, Math.floor(f)) * K, Math.min(f, Math.floor(f)) * K + 1000));
+          const Fd = S.Fd, m = align === 'aligned' ? f : align === 'stretch' ? Math.min(Fd - 1, Math.floor(f * Fd / F)) : f % Fd;
+          const [rd, ed] = smooth(donor.subarray(m * K, m * K + 1000));
           const wo = ro.map((v, i) => v - eo[i]), ws = rs.map((v, i) => v - es[i]), wd = rd.map((v, i) => v - ed[i]);
           ce += corr(eo, es); cs += corr(wo, ws);
-          if (align === 'aligned') cd += corr(wo, wd); else cd += 0; nf++;
+          cd += corr(wo, wd); nf++;
         }
         return { env: ce / nf, wDonor: cd / nf, wSpec: cs / nf };
       };
       const a = await run('aligned', 3);
       const st = await run('stretch', 1.5);
       const lp = await run('loop', 1.0);
-      const pass = a.env >= 0.9 && a.wDonor > a.wSpec && st.env >= 0.9 && lp.env >= 0.9;
-      return { pass, detail: `aligned: env r=${a.env.toFixed(3)}, whitened r(donor)=${a.wDonor.toFixed(3)} vs r(spec)=${a.wSpec.toFixed(3)}; stretch(short donor) env r=${st.env.toFixed(3)}; loop env r=${lp.env.toFixed(3)}` };
+      const pass = a.env >= 0.9 && a.wDonor > a.wSpec && st.env >= 0.9 && lp.env >= 0.9 && st.wDonor > st.wSpec && lp.wDonor > lp.wSpec;
+      return { pass, detail: `aligned: env r=${a.env.toFixed(3)}, whitened r(donor)=${a.wDonor.toFixed(3)} vs r(spec)=${a.wSpec.toFixed(3)}; stretch(short donor) env r=${st.env.toFixed(3)} donor r=${st.wDonor.toFixed(3)}; loop env r=${lp.env.toFixed(3)} donor r=${lp.wDonor.toFixed(3)}` };
     });
   },
   async AC18(page){
@@ -322,14 +323,82 @@ const tests = {
       const gi = e1.glInfo; const before = gi.before.reduce((a, b) => a + b, 0), after = gi.after.reduce((a, b) => a + b, 0);
       // samples far from the edited region are bit-identical
       const a = 0, b = Math.round(0.6 * 48000);
-      const same = T.equal(e0.samples.subarray(a, b), e1.samples.subarray(a, b));
+      const c = Math.round(2.0 * 48000);
+      const same = T.equal(e0.samples.subarray(a, b), e1.samples.subarray(a, b)) && T.equal(e0.samples.subarray(c), e1.samples.subarray(c));
       // cancel
       __st.applyStroke('smear', { smode: 'sustain', axis: 'both', size: 1600, tip: 'hard' }, [{ t: 0.1, hz: 600 }, { t: 2.9, hz: 600 }]);
       const t0 = performance.now(); const pr = __st.exportWav({ fmt: 'float32', gl: 32 });
       await T.sleep(250); const tc = performance.now(); __st.cancelExport(); const r = await pr; const cancelMs = performance.now() - tc;
       return { pass: ok0 && after < before && same && r === null && cancelMs < 500,
-        detail: `length ok ${ok0}; GL residual ${before.toFixed(4)} -> ${after.toFixed(4)}; unedited samples identical ${same}; cancel in ${cancelMs.toFixed(0)} ms` };
+        detail: `length ok ${ok0}; GL residual ${before.toFixed(4)} -> ${after.toFixed(4)}; unedited samples (before and after the edit) identical ${same}; cancel in ${cancelMs.toFixed(0)} ms` };
     });
+  },
+  // Undo of structural operations restores the full state (reviewer gap).
+  async AC7b(page){
+    return page.evaluate(async () => {
+      await __st.generateTestSpecimen('harmonic');
+      await __st.loadDonorFloat32(__st.generate('vowel'));
+      const snap = () => JSON.stringify(__st.layers()) + '|' + __st.S.comp.reduce((a, v, i) => a + v * ((i % 97) + 1), 0).toFixed(6) + '|' + __st.S.preset + '|' + __st.S.F;
+      const s0 = snap(), res = [];
+      const L = () => __st.S.layers;
+      const ip = () => L().findIndex(l => l.kind === 'paint'), id = () => L().findIndex(l => l.kind === 'donor');
+      const ops = [
+        ['add', () => __st.addLayer('multiply')],
+        ['paint', () => { __st.setActive(ip()); __st.applyStroke('gain', { size: 120, gain: -20 }, [{ t: 0.5, hz: 500 }, { t: 2, hz: 900 }]); }],
+        ['opacity', () => __st.setProp(ip(), 'opacity', 0.3)],
+        ['unmute donor', () => __st.setProp(id(), 'mute', false)],
+        ['move', () => { const i = ip(); __st.moveLayer(i, i === 1 ? 2 : 1); }],
+        ['blend family', () => __st.setBlend(ip(), 'add')],
+        ['delete', () => __st.deleteLayer(ip())],
+        ['preset', async () => __st.changePreset(__st.S.preset === 'tonal' ? 'default' : 'tonal')],
+      ];
+      const states = [s0];
+      let steps = true;
+      for (const [name, fn] of ops){ const n = __st.Hist.undo.length; await fn(); states.push(snap()); if (__st.Hist.undo.length !== n + 1){ steps = false; res.push({ op: name + ' (no undo step)', ok: false }); } }
+      for (let i = ops.length - 1; i >= 0; i--){ await __st.undo(); res.push({ op: ops[i][0], ok: snap() === states[i] }); }
+      for (let i = 0; i < ops.length; i++){ await __st.redo(); res.push({ op: 'redo ' + ops[i][0], ok: snap() === states[i + 1] }); }
+      const bad = res.filter(r => !r.ok);
+      return { pass: steps && !bad.length && new Set(states).size === states.length, detail: bad.length ? 'mismatch: ' + bad.map(b => b.op).join(', ') : `${ops.length} structural ops undone and redone to identical state` };
+    });
+  },
+  // Real DOM / keyboard interactions (reviewer gap): opacity drag, Ctrl+Z mid-stroke, play position after load,
+  // Shift+Space release order, zero-opacity smear is a no-op, empty-layer blend switch does not silence the mix.
+  async UI1(page){
+    const r = {};
+    await page.evaluate(async () => { await __st.generateTestSpecimen('slam'); __st.addLayer('add'); });
+    // opacity drag on the active paint layer's slider
+    const slider = page.locator('.layer.active input[type=range]');
+    const sb = await slider.boundingBox();
+    await page.mouse.move(sb.x + sb.width - 2, sb.y + sb.height / 2); await page.mouse.down();
+    for (let i = 0; i <= 20; i++){ await page.mouse.move(sb.x + sb.width - 2 - i * (sb.width * 0.8) / 20, sb.y + sb.height / 2); await page.waitForTimeout(15); }
+    await page.mouse.up(); await page.waitForTimeout(100);
+    r.opacity = await page.evaluate(() => __st.S.layers[__st.S.active].opacity);
+    // blend switch of an empty Add layer to Multiply must not silence the specimen
+    r.blendPeak = await page.evaluate(async () => { __st.setBlend(__st.S.active, 'multiply'); const y = await __st.render(); let m = 0; for (const v of y) m = Math.max(m, Math.abs(v)); return m; });
+    // Ctrl+Z during a stroke is ignored; after the stroke, undo restores exactly
+    await page.evaluate(() => { __st.setActive(0); __st.setTool('gain'); });
+    const before = await page.evaluate(() => Array.from(__st.getLayer(0).mag.subarray(0, 200000)).join(','));
+    const box = await page.locator('#overlay').boundingBox();
+    await page.mouse.move(box.x + 200, box.y + 400); await page.mouse.down();
+    await page.mouse.move(box.x + 400, box.y + 420, { steps: 10 });
+    await page.keyboard.press('Control+z');
+    await page.mouse.move(box.x + 600, box.y + 440, { steps: 10 }); await page.mouse.up();
+    await page.keyboard.press('Control+z');
+    while (await page.evaluate(() => __st.Hist.undo.length && __st.Hist.undo[__st.Hist.undo.length - 1].label === 'Gain')) await page.keyboard.press('Control+z');
+    const after = await page.evaluate(() => Array.from(__st.getLayer(0).mag.subarray(0, 200000)).join(','));
+    r.midStrokeUndo = before === after;
+    // zero-opacity smear leaves the render identical
+    r.zeroSmear = await page.evaluate(async () => { const y0 = await __st.render(); __st.applyStroke('smear', { opacity: 0, size: 300, smode: 'sustain' }, [{ t: 0.3, hz: 300 }, { t: 1.5, hz: 300 }]); const y1 = await __st.render(); let e = 0; for (let i = 0; i < y0.length; i++) e = Math.max(e, Math.abs(y0[i] - y1[i])); return e; });
+    // play position resets on load
+    r.startPos = await page.evaluate(async () => { const P = __st.Player; P.ensure(); await P.ctx.resume(); P.playAll(); await T.sleep(400); P.playAll(); const was = P.startPos; await __st.generateTestSpecimen('sine'); return { was, now: P.startPos }; });
+    // Shift+Space then releasing Shift first must not start Play
+    await page.locator('#overlay').focus();
+    await page.keyboard.down('Shift'); await page.keyboard.down(' '); await page.keyboard.up('Shift'); await page.keyboard.up(' ');
+    await page.waitForTimeout(150);
+    r.mode = await page.evaluate(() => __st.Player.mode);
+    await page.evaluate(() => __st.Player.stop());
+    const pass = r.opacity < 0.3 && r.blendPeak > 0.1 && r.midStrokeUndo && r.zeroSmear < 1e-6 && r.startPos.was > 0 && r.startPos.now === 0 && r.mode === 'sel';
+    return { pass, detail: JSON.stringify(r) };
   },
   async AC20(page){
     const fs = require('fs');

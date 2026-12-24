@@ -691,15 +691,19 @@ function refreshRect(f0, f1, k0, k1){
   Display.uploadRows(f0, f1);
   Player.onEdit();
 }
-function refreshAll(){
+function refreshAll(rebuildPanel = true){
   compositeRect(0, S.F, 0, S.K);
   const mag = S.comp.slice(), s = S.src.slice();
   post({ type: 'setAll', mag, s }, [mag.buffer, s.buffer]);
   Display.uploadRows(0, S.F);
   Player.onEdit();
-  UI.layers();
+  if (rebuildPanel) UI.layers();
 }
 function refreshDisplayOnly(){ updateDispRect(0, S.F, 0, S.K); Display.uploadRows(0, S.F); }
+
+// One gate for every mutation: nothing edits while a stroke is in progress or the worker is busy
+// (loading, re-analysis, export), so worker state and undo history stay consistent.
+function canEdit(){ return S.loaded && !S.busy && !Tools.stroke; }
 
 // ==== HISTORY (tiled undo) ====
 const Hist = {
@@ -738,6 +742,7 @@ async function applyEntry(e, dir){ // dir: 'undo' | 'redo'
   switch (e.type){
     case 'tiles': swapTiles(e); break;
     case 'prop': { const l = layerById(e.layerId); if (l){ l[e.prop] = dir === 'undo' ? e.before : e.after; refreshAll(); } break; }
+    case 'blend': { const l = layerById(e.layerId); if (l){ Object.assign(l, dir === 'undo' ? e.before : e.after); refreshAll(); } break; }
     case 'add': case 'del': {
       const adding = (e.type === 'add') === (dir === 'redo');
       if (adding){ S.layers.splice(e.index, 0, e.layer); S.active = e.index; }
@@ -752,11 +757,11 @@ async function applyEntry(e, dir){ // dir: 'undo' | 'redo'
   }
 }
 async function undo(){
-  if (S.busy || !Hist.undo.length) return;
+  if (!canEdit() || !Hist.undo.length) return;
   const e = Hist.undo.pop(); await applyEntry(e, 'undo'); Hist.redo.push(e); UI.history();
 }
 async function redo(){
-  if (S.busy || !Hist.redo.length) return;
+  if (!canEdit() || !Hist.redo.length) return;
   const e = Hist.redo.pop(); await applyEntry(e, 'redo'); Hist.undo.push(e); UI.history();
 }
 
@@ -792,18 +797,21 @@ class Stroke {
     const t = this.tile(f, k), j = ((f & 63) << 6) | (k & 63);
     if (w <= t.wmax[j]) return;
     t.wmax[j] = w;
-    const i = f * S.K + k, c = CLAMP[this.layer.blend];
-    this.layer.mag[i] = clamp(fn(t.mag[j], w, f, k), c[0], c[1]);
-    if (tag !== undefined) this.layer.tag[i] = tag;
+    const i = f * S.K + k, c = CLAMP[this.layer.blend], b = t.mag[j];
+    const v = clamp(fn(b, w, f, k), c[0], c[1]);
+    this.layer.mag[i] = v;
+    // A cell keeps its original phase source unless its value changes audibly (> ~0.1 dB).
+    if (tag !== undefined) this.layer.tag[i] = Math.abs(v - b) > 0.012 * Math.max(v, b, 1e-12) ? tag : t.tag[j];
     this.mark(f, k);
   }
   // Direct write (smudge): not idempotent.
   set(f, k, v, tag){
     if (S.sel && !S.sel[f * S.K + k]) return;
     this.tile(f, k);
-    const i = f * S.K + k, c = CLAMP[this.layer.blend];
-    this.layer.mag[i] = clamp(v, c[0], c[1]);
-    if (tag !== undefined) this.layer.tag[i] = tag;
+    const i = f * S.K + k, c = CLAMP[this.layer.blend], b = this.layer.mag[i];
+    v = clamp(v, c[0], c[1]);
+    this.layer.mag[i] = v;
+    if (tag !== undefined && Math.abs(v - b) > 0.012 * Math.max(v, b, 1e-12)) this.layer.tag[i] = tag;
     this.mark(f, k);
   }
   mark(f, k){
@@ -1309,7 +1317,7 @@ const Tools = {
     }
     st.flush();
     pushStat(stats.dabMs, performance.now() - t0);
-    Player.dabbed(xToF(x));
+    Player.dabbed(xToF(x), t0);
   },
   smearDab(st, x, y, prev, r, hard, o, P){
     const K = S.K;
@@ -1457,12 +1465,14 @@ function setSelection(poly){
 }
 function clearSelection(){ S.sel = null; S.selPoly = null; S.selInverted = false; S.selBox = null; UI.selection(); Overlay.dirty = true; }
 function invertSelection(){
-  if (!S.sel) return;
+  if (!S.sel || !canEdit()) return;
   for (let i = 0; i < S.sel.length; i++) S.sel[i] ^= 1;
-  S.selInverted = !S.selInverted; UI.selection(); Overlay.dirty = true;
+  S.selInverted = !S.selInverted;
+  if (S.selInverted){ S.selBoxIn = S.selBox; S.selBox = [0, S.F - 1]; } else S.selBox = S.selBoxIn; UI.selection(); Overlay.dirty = true;
 }
 // Erase inside (keep=false) or outside (keep=true) the selection on the active layer, as one undo step.
 function selectionErase(keep){
+  if (!canEdit()) return;
   if (!S.sel){ banner('Make a selection with the Lasso first.', 'warn'); return; }
   const l = activeLayer(), st = new Stroke(l), sel = S.sel, K = S.K, nv = ERASE_TO[l.blend];
   const saved = S.sel; S.sel = null; // Stroke.write would otherwise clip to the selection
@@ -1514,12 +1524,15 @@ const Player = {
     const cin = new Float32Array(n), cout = new Float32Array(n);
     for (let i = 0; i < n; i++){ cin[i] = Math.sin(Math.PI / 2 * i / (n - 1)); cout[i] = Math.cos(Math.PI / 2 * i / (n - 1)); }
     if (fade){ g.gain.setValueAtTime(0, now); g.gain.setValueCurveAtTime(cin, now, FADE); } else g.gain.value = 1;
-    const off = clamp(offSamples / SR, 0, Math.max(0, buf.duration - 1e-4));
+    // Offsets are measured at currentTime; the node starts LEAD later, so advance the offset to match.
+    let offS = offSamples + (fade ? 0.005 * SR : 0);
+    if (loop) offS = ((offS % samples.length) + samples.length) % samples.length;
+    const off = clamp(offS / SR, 0, Math.max(0, buf.duration - 1e-4));
     node.start(now, off);
     const old = this.cur;
     if (old){ try { old.g.gain.cancelScheduledValues(now); old.g.gain.setValueAtTime(old.g.gain.value, now); old.g.gain.setValueCurveAtTime(cout, now, FADE); old.node.stop(now + FADE + 0.01); } catch {} }
     const cur = { node, g, s0, s1: s0 + samples.length, loop, t0: now, off: off * SR };
-    node.onended = () => { if (this.cur === cur){ this.cur = null; this.mode = null; UI.transport(); } };
+    node.onended = () => { if (this.cur === cur){ this.cur = null; if (this.mode === 'all') this.startPos = 0; this.mode = null; UI.transport(); } };
     this.cur = cur;
   },
   stop(){
@@ -1529,7 +1542,12 @@ const Player = {
   },
   // Latest-wins render queue: one in flight, one pending.
   request(job){
-    if (this.req.inflight){ this.req.pending = job; return; }
+    if (this.req.inflight){
+      // A superseded scrub job's dab is only heard when the replacement plays: keep the oldest dab time.
+      const p = this.req.pending;
+      if (p && p.dabTime) job.dabTime = job.dabTime ? Math.min(job.dabTime, p.dabTime) : p.dabTime;
+      this.req.pending = job; return;
+    }
     this.req.inflight = true;
     const t0 = performance.now();
     call({ type: 'render', s0: job.s0, s1: job.s1 }).then((d) => {
@@ -1574,9 +1592,9 @@ const Player = {
     if (!force && Math.abs(center - this.lastScrubCenter) < L / 4 && this.mode === 'scrub') return;
     this.lastScrubCenter = center;
     const s0 = clamp(Math.round(center - L / 2), 0, Math.max(0, S.len - L));
-    const dabTime = this.dabTime;
+    const job = { s0, s1: s0 + L + fadeN, dabTime: this.dabTime };
     this.mode = 'scrub';
-    this.request({ s0, s1: s0 + L + fadeN, done: (x) => {
+    job.done = (x) => {
       if (this.mode !== 'scrub') return;
       const out = new Float32Array(L);
       out.set(x.subarray(0, L));
@@ -1586,12 +1604,13 @@ const Player = {
       }
       const off = this.cur && this.cur.loop ? this.posInCur() % L : 0;
       this.start(out, s0, true, off, true);
-      if (dabTime) pushStat(stats.latency, performance.now() - dabTime);
+      if (job.dabTime) pushStat(stats.latency, performance.now() - job.dabTime);
       UI.transport();
-    } });
+    };
+    this.request(job);
   },
-  dabbed(f){
-    this.cursorF = f; this.dabTime = performance.now();
+  dabbed(f, t0){
+    this.cursorF = f; this.dabTime = t0 || performance.now(); // latency is measured from the start of the dab
     if (this.mode === 'all' || this.mode === 'sel') return;
     this.resume();
     this.scrubAt(f, true);
@@ -1672,7 +1691,7 @@ async function analyzeDonor(){
   return r.mag;
 }
 async function loadSpecimen(samples, name, origRate){
-  if (S.busy) return;
+  if (S.busy || Tools.stroke) return;
   if (S.dirty && !ask('Replace the current specimen? Your edits and undo history will be lost.')) return;
   Player.stop();
   S.busy = true; busy('Analysing specimen…');
@@ -1684,7 +1703,7 @@ async function loadSpecimen(samples, name, origRate){
     const sp = makeLayer('specimen', 'normal', 'Specimen'); sp.mag = mag;
     S.layers = [sp]; S.active = 0;
     S.loaded = true;
-    Hist.clear(); S.dirty = false;
+    Hist.clear(); S.dirty = false; Player.startPos = 0;
     // The composite of a lone specimen is the specimen itself: the worker already holds it and sent its dB field,
     // so skip the full recomposite (keeps the main thread responsive on 60 s files).
     Display.allocate(); fitView(); UI.layers();
@@ -1694,24 +1713,24 @@ async function loadSpecimen(samples, name, origRate){
   finally { S.busy = false; busy(false); }
 }
 async function loadDonor(samples, name){
-  if (!S.loaded || S.busy) return;
+  if (!canEdit()) return;
   const existing = S.layers.findIndex(l => l.kind === 'donor');
-  if (existing >= 0 && !ask('Replace the current donor? Its layer is replaced and this cannot be undone.')) return;
+  if (existing >= 0 && !ask('Replace the current donor? This cannot be undone and clears the undo history (graft cells that use donor phase will take the new donor\'s).')) return;
   if (existing < 0 && S.layers.length >= MAX_LAYERS){ banner(`At most ${MAX_LAYERS} layers.`, 'warn'); return; }
   S.busy = true; busy('Analysing donor and graft fields…');
   try {
     S.donorSamples = capLength(samples, name || 'The donor'); S.donorName = name || 'donor';
     const mag = await analyzeDonor();
-    if (existing >= 0){ const l = S.layers[existing]; l.mag = mag; l.name = 'Donor: ' + S.donorName; l.tag.fill(1); }
+    if (existing >= 0){ const l = S.layers[existing]; l.mag = mag; l.name = 'Donor: ' + S.donorName; l.tag.fill(1); Hist.clear(); S.dirty = true; }
     else {
       const l = makeLayer('donor', 'add', 'Donor: ' + S.donorName); l.mag = mag; l.mute = true;
       S.layers.push(l);
-      Hist.push({ type: 'add', layer: l, index: S.layers.length - 1, bytes: layerBytes(l) });
+      Hist.push({ type: 'add', layer: l, index: S.layers.length - 1, bytes: 256, label: 'Load donor' });
     }
     if (S.Fd < S.F) banner(`The donor is shorter than the specimen (${(S.donorSamples.length / SR).toFixed(1)} s): aligned graft is silent past its end; use Stretch or Loop.`, 'info', 9000);
     refreshAll();
     banner('Donor loaded as a muted layer. Use the Graft tool (G) to transplant it, or unmute it to mix.', 'info');
-    UI.enable();
+    UI.enable(); UI.toolState();
   } catch (err){ banner(String(err.message || err), 'err', 0); }
   finally { S.busy = false; busy(false); }
 }
@@ -1724,9 +1743,9 @@ async function recomputeGrafts(){
 // Preset change: one undo entry holding the previous grid state, if it fits the budget.
 function gridState(){ return { preset: S.preset, layers: S.layers, active: S.active }; }
 async function changePreset(preset){
-  if (!S.loaded || preset === S.preset || S.busy) return;
+  if (!canEdit() || preset === S.preset){ UI.preset(); return; }
   const bytes = S.layers.reduce((a, l) => a + layerBytes(l), 0);
-  const fits = bytes + Hist.bytes < UNDO_BUDGET;
+  const fits = bytes < UNDO_BUDGET; // older steps are evicted to make room if needed
   if (!fits && !ask('Re-analysing with a new STFT preset resets the layers. The current state is too large to keep for undo, so your edits will be lost. Continue?')){ UI.preset(); return; }
   const from = gridState();
   await applyGrid({ preset, layers: null }, null, 'do');
@@ -1752,7 +1771,7 @@ async function applyGrid(state, entry, dir){
         return nl;
       });
     }
-    S.sel = null; S.selPoly = null; S.selBox = null; Tools.cloneOff = null;
+    S.sel = null; S.selPoly = null; S.selBox = null; Tools.cloneOff = null; Tools.cloneSrc = null;
     Display.allocate(); fitView(); refreshAll(); UI.preset(); UI.selection(); UI.info();
   } finally { S.busy = false; busy(false); }
 }
@@ -1822,7 +1841,7 @@ function encodeWav(samples, fmt){
 }
 let exportId = 0;
 async function exportAudio(opts = {}){
-  if (!S.loaded || S.busy) return null;
+  if (!canEdit()) return null;
   const fmt = opts.fmt || $('selFmt').value, range = opts.range || $('selRange').value, iters = opts.gl != null ? opts.gl : +$('selGL').value;
   const [s0, s1] = range === 'sel' ? Player.selSpan() : [0, S.len];
   S.busy = true; busy(iters ? 'Rendering with Griffin-Lim…' : 'Rendering…', 0, iters > 0);
@@ -1844,7 +1863,7 @@ async function exportAudio(opts = {}){
       a.download = (S.specName || 'specimen').replace(/\.[^.]+$/, '') + '-taxidermy.wav';
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-      S.dirty = false;
+      if (range === 'full') S.dirty = false;
     }
     return { wav, samples: out, glInfo: d.glInfo };
   } catch (err){ banner('Export failed: ' + err.message, 'err', 0); return null; }
@@ -1865,7 +1884,10 @@ const UI = {
     this.toolState();
   },
   toolState(){
-    for (const b of $('tools').querySelectorAll('button')) b.classList.toggle('on', b.dataset.tool === S.tool);
+    for (const b of $('tools').querySelectorAll('button')){
+      b.classList.toggle('on', b.dataset.tool === S.tool);
+      if (b.dataset.tool === 'graft'){ b.disabled = !S.Wd; const d = TOOL_DEFS.find(t => t.id === 'graft'); b.title = S.Wd ? d.tip : 'Graft needs a donor: load one from the header (D).'; }
+    }
     const def = TOOL_DEFS.find(t => t.id === S.tool);
     $('toolTitle').textContent = def.name + ' tool';
     const box = $('toolOpts'); box.innerHTML = '';
@@ -1928,7 +1950,8 @@ const UI = {
       el.append(mb, sb, nm, mv);
       const sub = document.createElement('div'); sub.className = 'sub';
       const bl = document.createElement('select'); bl.title = 'Blend mode';
-      const modes = l.kind === 'specimen' ? [['normal', 'Normal']] : [['add', 'Add'], ['multiply', 'Multiply'], ['max', 'Max'], ['mask', 'Mask']];
+      const modes = l.kind === 'specimen' ? [['normal', 'Normal']] : l.kind === 'donor' ? [['add', 'Add'], ['max', 'Max']]
+        : [['add', 'Add'], ['multiply', 'Multiply'], ['max', 'Max'], ['mask', 'Mask']];
       for (const [v, t] of modes){ const o = document.createElement('option'); o.value = v; o.textContent = t; bl.appendChild(o); }
       bl.value = l.blend; bl.disabled = l.kind === 'specimen';
       bl.onchange = () => setBlend(l, bl.value);
@@ -1936,7 +1959,7 @@ const UI = {
       const ov = document.createElement('span'); ov.className = 'mono muted'; ov.textContent = Math.round(l.opacity * 100) + '%';
       let before = null;
       op.onpointerdown = () => { before = l.opacity; };
-      op.oninput = () => { if (before == null) before = l.opacity; l.opacity = +op.value; ov.textContent = Math.round(l.opacity * 100) + '%'; throttledRefresh(); };
+      op.oninput = () => { if (!canEdit()){ op.value = l.opacity; return; } if (before == null) before = l.opacity; l.opacity = +op.value; ov.textContent = Math.round(l.opacity * 100) + '%'; throttledRefresh(); };
       op.onchange = () => { const b = before; before = null; if (b !== l.opacity){ Hist.push({ type: 'prop', layerId: l.id, prop: 'opacity', before: b, after: l.opacity }); refreshAll(); } };
       const kind = document.createElement('span'); kind.className = 'muted'; kind.textContent = l.kind;
       sub.append(bl, op, ov, kind);
@@ -1987,39 +2010,55 @@ const UI = {
 let lifterTimer = 0;
 function debouncedLifter(){ clearTimeout(lifterTimer); lifterTimer = setTimeout(() => recomputeGrafts(), 300); }
 let refreshTimer = 0;
-function throttledRefresh(){ if (refreshTimer) return; refreshTimer = setTimeout(() => { refreshTimer = 0; refreshAll(); }, 60); }
+function throttledRefresh(){ if (refreshTimer) return; refreshTimer = setTimeout(() => { refreshTimer = 0; refreshAll(false); }, 60); }
 
 function setTool(t){
   if (Tools.stroke) return;
+  if (t === 'graft' && !S.Wd){ banner('Graft needs a donor: load one from the header (D).', 'warn', 4000); return; }
   S.tool = t; UI.toolState(); Overlay.dirty = true;
-  if (t === 'graft' && !S.Wd) banner('Graft needs a donor: load one from the header.', 'warn', 4000);
 }
 function setProp(l, prop, v){
+  if (!canEdit()) return;
   const before = l[prop]; if (before === v) return;
   l[prop] = v; Hist.push({ type: 'prop', layerId: l.id, prop, before, after: v, label: prop });
   if (prop === 'name') UI.layers(); else refreshAll();
 }
+// Level modes (Add, Max) hold magnitudes; gain modes (Multiply, Mask) hold gains. Switching between the two
+// families would reinterpret the data (an empty Add layer would silence everything as Multiply), so the
+// layer is reset to the new mode's neutral value, as one undoable step, after a confirm if it had content.
+const isGainMode = (b) => b === 'multiply' || b === 'mask';
 function setBlend(l, blend){
-  // Changing to/from gain modes changes the neutral value, so the layer content is kept but reinterpreted.
-  setProp(l, 'blend', blend);
+  if (!canEdit() || l.blend === blend) return;
+  if (isGainMode(l.blend) === isGainMode(blend)){ setProp(l, 'blend', blend); return; }
+  const oldN = NEUTRAL[l.blend];
+  let empty = true; for (let i = 0; i < l.mag.length; i++) if (l.mag[i] !== oldN){ empty = false; break; }
+  if (!empty && !ask(`Switching ${l.blend} → ${blend} changes what the layer's values mean, so its content is reset (undoable). Continue?`)){ UI.layers(); return; }
+  const before = { blend: l.blend, mag: l.mag, tag: l.tag };
+  const nl = makeLayer('paint', blend, l.name); S.nextId--;
+  const after = { blend, mag: nl.mag, tag: nl.tag };
+  Object.assign(l, after);
+  Hist.push({ type: 'blend', layerId: l.id, before, after, bytes: empty ? 256 : layerBytes(l), label: 'Blend mode' });
+  refreshAll();
 }
 function addLayer(blend){
-  if (!S.loaded) return;
+  if (!canEdit()) return;
   if (S.layers.length >= MAX_LAYERS){ banner(`At most ${MAX_LAYERS} layers.`, 'warn'); return; }
   const names = { add: 'Paint (Add)', multiply: 'EQ (Multiply)', max: 'Paint (Max)', mask: 'Mask' };
   const l = makeLayer('paint', blend, names[blend] + ' ' + S.nextId);
   const idx = S.active + 1;
   S.layers.splice(idx, 0, l); S.active = idx;
-  Hist.push({ type: 'add', layer: l, index: idx, bytes: layerBytes(l), label: 'Add layer' });
+  Hist.push({ type: 'add', layer: l, index: idx, bytes: 256, label: 'Add layer' }); // the live layer is not extra memory
   refreshAll();
 }
 function deleteLayer(i){
+  if (!canEdit()) return;
   const l = S.layers[i]; if (!l || l.kind === 'specimen') return;
   S.layers.splice(i, 1); S.active = Math.min(S.active, S.layers.length - 1);
   Hist.push({ type: 'del', layer: l, index: i, bytes: layerBytes(l), label: 'Delete layer' });
   refreshAll();
 }
 function moveLayer(from, to){
+  if (!canEdit()) return;
   if (to < 1 || to >= S.layers.length) return;
   const [l] = S.layers.splice(from, 1); S.layers.splice(to, 0, l); S.active = to;
   Hist.push({ type: 'move', from, to, label: 'Move layer' });
@@ -2032,7 +2071,7 @@ function localXY(e){ const r = $('overlay').getBoundingClientRect(); return [e.c
 function initInput(){
   const ov = $('overlay');
   ov.addEventListener('pointerdown', (e) => {
-    if (!S.loaded || S.busy) return;
+    if (!canEdit()) return;
     ov.focus(); Player.ensure(); Player.resume();
     const [x, y] = localXY(e);
     ov.setPointerCapture(e.pointerId); input.pointerId = e.pointerId;
@@ -2087,7 +2126,7 @@ function initInput(){
     if (ctrl || e.altKey) return;
     if (e.target.tagName === 'SELECT' || (e.target.tagName === 'INPUT' && e.target.type !== 'range' && e.target.type !== 'checkbox')) return;
     if (k === ' '){ e.preventDefault(); if (e.repeat) return;
-      if (e.shiftKey){ Player.loopSel(); return; }
+      if (e.shiftKey){ input.spaceDown = true; input.spaceUsed = true; Player.loopSel(); return; }
       input.spaceDown = true; input.spaceUsed = false; return; }
     const def = TOOL_DEFS.find(t => t.key.toLowerCase() === k.toLowerCase());
     if (def){ setTool(def.id); return; }
@@ -2204,7 +2243,7 @@ window.__st = {
   getLayer(i){ const l = S.layers[i]; return { id: l.id, name: l.name, kind: l.kind, blend: l.blend, opacity: l.opacity, mute: l.mute, solo: l.solo, mag: l.mag.slice(), tag: l.tag.slice() }; },
   layers(){ return S.layers.map(l => ({ id: l.id, name: l.name, kind: l.kind, blend: l.blend, opacity: l.opacity, mute: l.mute, solo: l.solo })); },
   setLayerMag(i, arr){ S.layers[i].mag.set(arr); refreshAll(); },
-  addLayer, deleteLayer, moveLayer, setProp(i, prop, v){ setProp(S.layers[i], prop, v); }, setActive(i){ S.active = i; UI.layers(); },
+  addLayer, deleteLayer, moveLayer, setProp(i, prop, v){ setProp(S.layers[i], prop, v); }, setBlend(i, b){ S.autoConfirm = true; setBlend(S.layers[i], b); }, setActive(i){ S.active = i; UI.layers(); },
   selectPolygon(points){ setSelection(points.map(p => [p.t * SR / S.H, Math.log2(p.hz)])); },
   selectionErase, invertSelection, clearSelection,
   changePreset: async (p) => { S.autoConfirm = true; await changePreset(p); },

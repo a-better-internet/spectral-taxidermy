@@ -301,7 +301,41 @@ All 20 automated checks pass: AC1–AC11, AC14–AC22, with AC12 dropped. Headli
 
 The manual checks (AC13 clicks by ear, AC16/AC17 listening, AC23 visual rules) need a human with speakers.
 
+### Review round 1 (independent reviewer, read-only) — fixed
+1. **Phase tags.** A cell now changes its phase source only when its value moves by more than about 0.1 dB, so a zero-opacity or no-op stroke leaves the render bit-identical (new test UI1).
+2. **Layer opacity drag.** Dragging no longer rebuilds the panel mid-drag (UI1).
+3. **Edit gate.** One `canEdit()` gate (no stroke in progress, not busy) now covers every mutation: undo/redo, layer and property operations, selection operations, preset change, donor load and export. Ctrl+Z mid-stroke is ignored (UI1), and edits during export or re-analysis are blocked.
+4. **Blend family switch.** Switching between level modes (Add, Max) and gain modes (Multiply, Mask) resets the layer to the new neutral value as one undoable step, after a confirm if the layer had content. Donor layers offer only Add and Max.
+5. **Donor replacement.** Replacing the donor clears the undo history (the confirm says so) and marks the document dirty.
+6. **Playback.**
+   - The play position resets on load and when playback ends.
+   - Swap offsets include the 5 ms scheduling lead, so there is no replay or combing.
+   - Releasing Shift before Space after Shift+Space no longer starts Play.
+7. **Undo budget.**
+   - "Add layer" entries no longer charge the live layer's size.
+   - A preset change is undoable whenever the old layers alone fit the budget; older steps are evicted to make room.
+8. **Smaller fixes.**
+   - The clone source resets on a preset change.
+   - Exporting a selection keeps the unsaved-edits warning.
+   - An inverted selection's span is the whole file.
+   - Graft is disabled, with a tooltip, until a donor is loaded.
+   - Scrub latency is measured from the start of the dab, and superseded requests keep the oldest dab time.
+9. **Tests added.**
+   - AC7b: structural undo/redo round-trips 8 operations, including preset change, to an identical state.
+   - UI1: real mouse and keyboard checks.
+   - AC17 now checks donor identity in stretch and loop modes.
+   - AC19 checks unedited samples on both sides of the edit.
+
+**Current result: 22/22 automated checks pass.**
+
+### Still open (not done in P1)
+- **Lasso feather** (§4) is cut from P1, because selections are hard-edged; brush hardness gives soft edges.
+- **Play-all job replacement.** A queued play-all render can in principle be replaced by another queued job, leaving Stop shown with no sound until the next action. This is not reproduced; the rule is latest-wins.
+- **Manual checks.** AC13 (no clicks by ear), the AC16/AC17 listening checks and AC23 (visual rules) need a person with speakers.
+- **Reviewer's alternative.** Have the worker own the whole document (layers, history), with the main thread sending commands. That would remove the mirrored state; consider it for P2 together with splitting the file.
+
 ## 7. Change log
 - v0.1 (2026-12-24): initial draft from brief. Not yet approved.
 - v0.1a (2026-12-24): critic findings (§5b) and questions 10–15 added. Not yet approved.
 - v1.0 (2026-12-24): approved by the user with all defaults; Prototype 1 built; §8 implementation notes added.
+- v1.1 (2026-12-24): review round 1 fixes; tests AC7b and UI1 added; open items listed.
